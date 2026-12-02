@@ -99,14 +99,16 @@ function FishCard({ item, onSelect, onBid, isWishlisted, onToggleWishlist, now }
   const guide = priceGuide(item);
   return <article className="market-product-card">
     <div className="market-product-visual">
-      <ListingPhoto className="market-product-image" item={item} alt={item.imageUrl ? `${item.fishType} catch` : `${item.fishType} sample image`} />
+      <button className="market-product-photo-button" type="button" aria-label={`View ${item.fishType} catch details`} onClick={() => onSelect(item)}>
+        <ListingPhoto className="market-product-image" item={item} alt={item.imageUrl ? `${item.fishType} catch` : `${item.fishType} sample image`} />
+      </button>
       <span className={`market-product-mode${auction && !closed ? ' is-live' : ''}`}>{auction ? closed ? 'Auction ended' : 'Live auction' : 'Fixed price'}</span>
       <button className={`wishlist-button${isWishlisted ? ' is-saved' : ''}`} aria-label={isWishlisted ? `Remove ${item.fishType} from wishlist` : `Add ${item.fishType} to wishlist`} aria-pressed={isWishlisted} onClick={() => onToggleWishlist(item.id)}><Heart size={18} fill={isWishlisted ? 'currentColor' : 'none'} /></button>
     </div>
     <div className="market-product-body">
       {item.demo && <span className="market-practice-badge">Practice listing</span>}
       <div className="market-product-title">
-        <div><span className="market-product-category">{categoryFor(item)}</span><h3>{item.fishType}</h3></div>
+        <div><span className="market-product-category">{categoryFor(item)}</span><h3><button className="market-product-name" type="button" aria-label={`View ${item.fishType} details`} onClick={() => onSelect(item)}>{item.fishType}</button></h3></div>
         <span className="market-freshness" title="Seller-reported quality grade; not an independent freshness or food-safety assessment."><BadgeCheck size={15} /><span><small>Seller quality</small>{item.quality || 'Not set'}</span></span>
       </div>
       <p className="market-seller">By {item.fisherman?.name || 'Local fisherman'}</p>
@@ -686,6 +688,15 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     const query = marketSearch.trim();
     navigate(query ? `/auctions?q=${encodeURIComponent(query)}` : '/auctions');
   };
+  const browseMarketplaceCategory = categoryName => {
+    setSelectedCategory(categoryName);
+    setMarketSearch('');
+    setDemandFishType('');
+    setSearchParams({});
+    window.requestAnimationFrame(() => {
+      document.getElementById('fresh-catch-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const bidClosed = selected?.saleMode === 'bid' && (selected?.auction?.status === 'completed' || (selected?.auction?.endTime && new Date(selected.auction.endTime).getTime() <= now));
   const buyerView = user?.role === 'buyer';
@@ -831,13 +842,13 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           </div>
         </section>
         <section className="seafood-categories" id="categories" aria-label="Seafood categories">
-          <div className="market-section-title"><div><p className="kicker">PICK YOUR CATCH</p><h2>Shop by category</h2></div><button className={`category-all-button${selectedCategory === 'All' ? ' selected' : ''}`} onClick={() => setSelectedCategory('All')}>All seafood</button></div>
+          <div className="market-section-title"><div><p className="kicker">PICK YOUR CATCH</p><h2>Shop by category</h2></div><button className={`category-all-button${selectedCategory === 'All' ? ' selected' : ''}`} onClick={() => browseMarketplaceCategory('All')}>All seafood</button></div>
           <div className="seafood-category-grid">
             {categories.map(category => {
               const categoryListings = items.filter(category.matches);
               const categoryPhoto = categoryListings.find(item => item.imageUrl)?.imageUrl || category.image;
               const count = categoryListings.length;
-              return <button key={category.name} className={`seafood-category-card${selectedCategory === category.name ? ' selected' : ''}`} aria-pressed={selectedCategory === category.name} onClick={() => setSelectedCategory(selectedCategory === category.name ? 'All' : category.name)}>
+              return <button key={category.name} className={`seafood-category-card${selectedCategory === category.name ? ' selected' : ''}`} aria-pressed={selectedCategory === category.name} onClick={() => browseMarketplaceCategory(selectedCategory === category.name ? 'All' : category.name)}>
                 <img src={categoryPhoto} alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = category.image; }} />
                 <span className="seafood-category-shade" aria-hidden="true" />
                 <span className="seafood-category-topline"><span>FRESH FROM THE COAST</span><ArrowUpRight size={16} aria-hidden="true" /></span>

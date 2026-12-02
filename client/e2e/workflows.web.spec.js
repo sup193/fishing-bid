@@ -18,6 +18,34 @@ async function logout(page, role) {
   await page.getByRole('button', { name: 'Log out of TideMarket' }).click();
 }
 
+test('all seafood clears category, search, and demand filters', async ({ page }) => {
+  await login(page, 'buyer-1@auction.test');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto('/auctions?fishType=Prawns&q=unmatched');
+  await expect(page.getByText('Showing Prawns from demand insights.')).toBeVisible();
+  await expect(page.getByLabel('Search available seafood')).toHaveValue('unmatched');
+
+  await page.getByRole('button', { name: 'All seafood' }).click();
+
+  await expect(page).toHaveURL(/\/auctions$/);
+  await expect(page.getByLabel('Search available seafood')).toHaveValue('');
+  await expect(page.getByText('Showing Prawns from demand insights.')).toHaveCount(0);
+  const mackerel = page.locator('.market-listing-section[aria-labelledby="live-auctions-title"] .market-product-card').filter({ hasText: 'Mackerel' });
+  await expect(mackerel).toBeVisible();
+  const fishCategory = page.locator('.seafood-category-card').filter({ has: page.getByText('Fish', { exact: true }) });
+  await fishCategory.click();
+  await expect(fishCategory).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fresh-catch-title')).toBeInViewport();
+  await expect(mackerel).toBeVisible();
+  await page.getByRole('button', { name: 'All seafood' }).click();
+  await mackerel.getByRole('button', { name: 'View Mackerel details' }).click();
+  await expect(page).toHaveURL(/\/auctions\/[^/]+$/);
+  await expect(page.getByRole('heading', { name: /Mackerel, good seller grade/i })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to auctions' }).click();
+  await mackerel.getByRole('button', { name: 'View Mackerel catch details' }).click();
+  await expect(page.getByRole('heading', { name: /Mackerel, good seller grade/i })).toBeVisible();
+});
+
 test('existing JWT restores session and expired JWT is cleared', async ({ page }) => {
   await login(page, 'fisherman@auction.test');
   await expect(page.getByRole('button', { name: 'Open fisherman profile for Test Fisherman' })).toBeVisible();
@@ -249,7 +277,7 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   });
   expect(rejectedRegistration.status()).toBe(202);
   const rejectedVerification = await page.context().request.post(`${e2eApiUrl}/auth/verify-otp`, {
-    data: { email: rejectedEmail, otp: '654321' }
+    data: { email: rejectedEmail, otp: '123456' }
   });
   expect(rejectedVerification.status()).toBe(202);
   expect((await rejectedVerification.json()).status).toBe('pending_admin');
