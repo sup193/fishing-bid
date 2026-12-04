@@ -15,6 +15,8 @@ process.env.SMTP_SECURE = 'true';
 process.env.SMTP_USER = 'test@example.com';
 process.env.SMTP_PASS = 'test-app-password';
 process.env.EMAIL_FROM = 'Fishing Bid <test@example.com>';
+delete process.env.RESEND_API_KEY;
+delete process.env.OTP_FROM_EMAIL;
 process.env.OTP_HASH_SECRET = 'test-only-otp-secret';
 process.env.JWT_SECRET = 'test-only-jwt-secret';
 
@@ -26,6 +28,8 @@ emailService.setEmailSenderForTests(async payload => {
 });
 
 const { app } = await import('../src/index.js');
+process.env.RESEND_API_KEY = '';
+process.env.OTP_FROM_EMAIL = '';
 const server = await new Promise((resolve, reject) => {
   const listener = app.listen(0, () => resolve(listener));
   listener.once('error', reject);
@@ -87,6 +91,11 @@ test('buyer OTP verification activates the account and returns an authenticated 
   assert.equal(user.passwordHash, pending.passwordHash);
   assert.equal(await bcrypt.compare('BuyerPassword123', user.passwordHash), true);
   assert.equal((await database.list('registrationRequests')).some(item => item.email === email), false);
+
+  const login = await request('/auth/login', { email, password: 'BuyerPassword123' });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'buyer');
+  assert.ok(login.body.token);
 
   const session = await request('/auth/me', undefined, { method: 'GET', token: verification.body.token });
   assert.equal(session.status, 200);

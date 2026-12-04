@@ -45,6 +45,31 @@ export default function AdminDashboard({ initialView = 'fishermen' }) {
     .then(([overview, people, pending, marketplaceListings]) => { setData(overview); setUsers(people); setRequests(pending); setListings(marketplaceListings); })
     .catch(err => setError(err.message));
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (view !== 'requests') return undefined;
+    let active = true;
+    let loadingRequests = false;
+    const refreshRequests = async () => {
+      if (loadingRequests) return;
+      loadingRequests = true;
+      try {
+        const pending = await api.registrationRequests();
+        if (active) {
+          setRequests(pending);
+          setError('');
+        }
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        loadingRequests = false;
+      }
+    };
+    const interval = window.setInterval(refreshRequests, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [view]);
   const fishermen = users.filter(person => person.role === 'fisherman');
   const filteredFishermen = fishermen.filter(person => `${person.name} ${person.email} ${person.location || ''}`.toLowerCase().includes(search.toLowerCase()));
   const review = async (id, action) => {

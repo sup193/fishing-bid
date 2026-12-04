@@ -266,6 +266,8 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   expect(createdFishermanLogin.status()).toBe(200);
   expect((await createdFishermanLogin.json()).user.role).toBe('fisherman');
 
+  await approvalsLink.click();
+  await expect(page.getByRole('heading', { name: 'Fisherman Registration Approvals' })).toBeVisible();
   const rejectedEmail = `rejected-fisherman-${Date.now()}@audit.test`;
   const rejectedRegistration = await page.context().request.post(`${e2eApiUrl}/auth/register`, {
     data: {
@@ -281,8 +283,6 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   });
   expect(rejectedVerification.status()).toBe(202);
   expect((await rejectedVerification.json()).status).toBe('pending_admin');
-  await page.getByRole('button', { name: 'Refresh data dashboard' }).click();
-  await approvalsLink.click();
   const rejectedRequest = page.locator('.request-line').filter({ hasText: rejectedEmail });
   await expect(rejectedRequest).toBeVisible();
   await rejectedRequest.getByRole('button', { name: 'Reject' }).click();

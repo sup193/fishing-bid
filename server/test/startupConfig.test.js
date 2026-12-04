@@ -32,6 +32,24 @@ test('production startup requires an explicit JWT secret and admin password', ()
     () => validateProductionConfig({ ...configured, SMTP_PORT: 'invalid' }),
     /SMTP_PORT must be a valid port in production/
   );
+  assert.doesNotThrow(() => validateProductionConfig({
+    NODE_ENV: 'production',
+    JWT_SECRET: 'configured',
+    ADMIN_PASSWORD: 'configured',
+    RESEND_API_KEY: 'configured',
+    OTP_FROM_EMAIL: 'Fishing Bid <verify@example.test>',
+    OTP_HASH_SECRET: 'configured'
+  }));
+  assert.throws(
+    () => validateProductionConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: 'configured',
+      ADMIN_PASSWORD: 'configured',
+      RESEND_API_KEY: 'configured',
+      OTP_HASH_SECRET: 'configured'
+    }),
+    /OTP_FROM_EMAIL is required when RESEND_API_KEY is configured/
+  );
 });
 
 test('non-production startup retains local development defaults', () => {

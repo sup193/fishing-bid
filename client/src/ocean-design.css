@@ -669,13 +669,23 @@ a {
 }
 
 .buyer-stat {
+  min-width: 0;
+  padding: 20px 22px;
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: 0 5px 18px rgb(16 43 63 / 4%);
 }
 
+.buyer-stat > span,
+.buyer-stat small {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .buyer-stat strong {
   color: var(--deep);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .buyer-dashboard-nav {
@@ -723,6 +733,7 @@ a {
 }
 
 .buyer-home-cards a {
+  min-width: 0;
   min-height: 156px;
   padding: 22px;
   border-color: var(--line);
@@ -742,6 +753,13 @@ a {
 .buyer-home-cards strong {
   color: var(--deep);
   font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.buyer-home-cards span {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .buyer-view .buyer-history,
@@ -992,8 +1010,30 @@ a {
 }
 
 .market-product-body {
-  gap: 11px;
-  padding: 18px;
+  min-width: 0;
+  gap: 12px;
+  padding: 20px;
+}
+
+.market-product-title > div,
+.market-product-title h3,
+.market-product-facts span,
+.market-auction-fact span,
+.market-product-price > span,
+.market-product-price > strong,
+.market-price-guide > span,
+.market-price-guide > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.market-product-title h3,
+.market-seller,
+.market-product-facts span,
+.market-auction-fact span,
+.market-product-price > span,
+.market-price-guide {
+  line-height: 1.45;
 }
 
 .market-product-category {
@@ -1011,7 +1051,13 @@ a {
 }
 
 .market-freshness {
+  min-width: 0;
   color: var(--success);
+}
+
+.market-freshness > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .market-seller,
@@ -1020,7 +1066,14 @@ a {
   color: var(--muted);
 }
 
+.market-seller {
+  overflow-wrap: anywhere;
+}
+
 .market-product-price {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -1032,6 +1085,11 @@ a {
 .market-product-price strong {
   color: var(--deep);
   font-size: 24px;
+  text-align: right;
+}
+
+.market-price-guide {
+  flex-wrap: wrap;
 }
 
 .market-product-actions {
@@ -1183,6 +1241,7 @@ a {
 .metric,
 .fisherman-stats > div {
   min-width: 0;
+  padding: 19px;
   border: 1px solid var(--line);
   border-bottom: 0;
   border-left: 0;
@@ -1205,6 +1264,19 @@ a {
 .metric strong,
 .fisherman-stats strong {
   color: var(--deep);
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.fisherman-overview article > small,
+.fisherman-overview article > span:last-child,
+.metric > span:not(.metric-icon),
+.metric > small,
+.fisherman-stats > div > span {
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .fisherman-tabs,
@@ -1774,7 +1846,7 @@ a {
   }
 
   .buyer-stat {
-    padding: 14px;
+    padding: 16px;
   }
 
   .buyer-stat strong {
@@ -1810,7 +1882,7 @@ a {
 
   .buyer-home-cards a {
     min-height: 140px;
-    padding: 16px;
+    padding: 18px;
   }
 
   .market-search-panel {
@@ -1876,7 +1948,7 @@ a {
 
   .market-product-body {
     gap: 9px;
-    padding: 13px;
+    padding: 16px;
   }
 
   .market-product-title {
@@ -1946,7 +2018,7 @@ a {
 
   .fisherman-overview article,
   .metric {
-    padding: 15px;
+    padding: 17px;
   }
 
   .metric strong,
