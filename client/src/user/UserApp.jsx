@@ -818,7 +818,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
       {user ? <section className="market buyer-market" id="market">
         {listingError && <p className="notice market-listing-error" role="status">Could not refresh marketplace listings: {listingError}. Showing the latest available listings.</p>}
         <MarketplaceSearch value={marketSearch} onChange={setMarketSearch} onSubmit={submitMarketplaceSearch} />
-        <section className="market-pulse-section" aria-label="Live market pulse">
+        <section className="market-pulse-section buyer-market-panel" aria-label="Live market pulse">
           <MarketTrendChart
             data={trendData}
             loading={trendLoading}
@@ -831,7 +831,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
             now={now}
           />
         </section>
-        <section className="market-price-highlights" aria-label="Today's seafood price highlights">
+        <section className="market-price-highlights buyer-market-panel" aria-label="Today's seafood price highlights">
           <div className="market-section-title"><div><p className="kicker">TODAY'S MARKET</p><h2>Seafood price highlights</h2></div><span>Prices shown per kg</span></div>
           <div className="market-price-grid">
             {loading ? <p className="empty">Loading today's prices…</p> : priceHighlights.length ? priceHighlights.map((item, index) => <article className="market-price-card" key={item.id}>
@@ -841,7 +841,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
             </article>) : <p className="empty">New catch prices will appear here as fishermen list seafood.</p>}
           </div>
         </section>
-        <section className="seafood-categories" id="categories" aria-label="Seafood categories">
+        <section className="seafood-categories buyer-market-panel" id="categories" aria-label="Seafood categories">
           <div className="market-section-title"><div><p className="kicker">PICK YOUR CATCH</p><h2>Shop by category</h2></div><button className={`category-all-button${selectedCategory === 'All' ? ' selected' : ''}`} onClick={() => browseMarketplaceCategory('All')}>All seafood</button></div>
           <div className="seafood-category-grid">
             {categories.map(category => {
@@ -857,7 +857,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
             })}
           </div>
         </section>
-        {buyerView && <section className="recommendation-panel" aria-label="Personalized seafood recommendations">
+        {buyerView && <section className="recommendation-panel buyer-market-panel" aria-label="Personalized seafood recommendations">
           <div className="recommendation-heading">
             <div><p className="kicker">PICKS FOR YOU</p><h2>Personalized Recommendations</h2><p>Preference-based suggestions use your seafood category, budget, and previous bids and orders.</p></div>
             <Sparkles size={22} aria-hidden="true" />
@@ -882,7 +882,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           <p className="recommendation-note">These are preference-based suggestions, not food-safety or freshness assessments.</p>
         </section>}
         {message && !selected && <p className={messageType === 'error' ? 'notice' : 'success-notice'}>{message}</p>}
-        <section className="market-listing-section" aria-labelledby="fresh-catch-title">
+        <section className="market-listing-section buyer-market-panel" aria-labelledby="fresh-catch-title">
           <div className="market-section-title"><div><p className="kicker">MARKET LISTINGS</p><h2 id="fresh-catch-title">Available Catch</h2></div><span>{freshCatchItems.length} available</span></div>
           {demandFishType && <p className="demand-filter-notice">Showing {demandFishType} from demand insights. <button type="button" onClick={() => { setDemandFishType(''); setSearchParams({}); }}>Clear filter</button></p>}
           <p className="market-section-description">Fixed-price catches and completed auction listings from local fishermen. Quality grades are seller-reported.</p>
@@ -891,7 +891,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
             {!loading && !freshCatchItems.length && <p className="empty buyer-no-results">No fresh catches are available in this category right now.</p>}
           </div>
         </section>
-        <section className="market-listing-section" aria-labelledby="live-auctions-title">
+        <section className="market-listing-section buyer-market-panel" aria-labelledby="live-auctions-title">
           <div className="market-section-title"><div><p className="kicker">BID BEFORE THEY'RE GONE</p><h2 id="live-auctions-title">Live Auctions</h2></div><span>{liveAuctionItems.length} live</span></div>
           <p className="market-section-description">Follow current bids and place an offer before each auction closes.</p>
           <div className="fish-grid">
@@ -900,7 +900,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           </div>
         </section>
         <p className="market-quality-disclaimer"><strong>Quality &amp; food safety:</strong> Grades are provided by sellers. AI image checks identify seafood species only; images and listing grades are not freshness estimates and do not replace proper food-safety inspection.</p>
-        <section className="nearby-fishermen-section" aria-label="Nearby fishermen">
+        <section className="nearby-fishermen-section buyer-market-panel" aria-label="Nearby fishermen">
           <div className="market-section-title"><div><p className="kicker">LOCAL SELLERS</p><h2>Nearby Fishermen</h2></div><span>{nearbyFishermen.length} fishermen</span></div>
           <p className="market-section-description">Find fishermen with active catches at the landing locations listed in this marketplace.</p>
           {nearbyFishermen.length ? <div className="nearby-fishermen-grid">{nearbyFishermen.map(fisherman => <article className="nearby-fisherman-card" key={fisherman.id}>

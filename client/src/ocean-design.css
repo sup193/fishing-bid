@@ -2228,3 +2228,71 @@ a {
     transition-duration: .01ms !important;
   }
 }
+
+.buyer-market-panel {
+  padding: 22px;
+  border: 1px solid #dce8e4;
+  border-radius: 16px;
+  background: #f2f7f5;
+}
+
+.buyer-market-panel .fish-grid,
+.buyer-market-panel .recommendation-grid {
+  gap: 16px;
+}
+
+.buyer-market-panel .market-product-visual,
+.buyer-market-panel .market-product-image {
+  height: 175px;
+  min-height: 175px;
+}
+
+.buyer-market-panel .market-product-body {
+  padding: 17px;
+}
+
+@media (min-width: 1100px) {
+  .buyer-market-panel .fish-grid,
+  .buyer-market-panel .recommendation-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .buyer-market-panel .nearby-fishermen-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .buyer-market-panel {
+    padding: 16px;
+  }
+
+  .buyer-market-panel .fish-grid,
+  .buyer-market-panel .recommendation-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+  }
+
+  .buyer-market-panel .market-product-visual,
+  .buyer-market-panel .market-product-image {
+    height: 150px;
+    min-height: 150px;
+  }
+
+  .buyer-market-panel .market-product-body {
+    padding: 14px;
+  }
+
+  .buyer-market-panel .nearby-fishermen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+  }
+}
+
+@media (max-width: 520px) {
+  .buyer-market-panel .fish-grid,
+  .buyer-market-panel .recommendation-grid,
+  .buyer-market-panel .nearby-fishermen-grid {
+    grid-template-columns: 1fr;
+  }
+}
