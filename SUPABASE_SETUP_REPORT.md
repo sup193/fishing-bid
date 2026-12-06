@@ -62,7 +62,7 @@ Do not use `SUPABASE_SECRET_KEY` in React, Vite, Expo, API responses, or Git. A 
 2. Copy and execute the complete [`202611210001_tidemarket_schema.sql`](./supabase/migrations/202611210001_tidemarket_schema.sql) file.
 3. Confirm the table list, `fish-images` bucket, RLS policies, and `tidemarket_*` functions exist.
 4. Copy `.env.example` to `.env`.
-5. Add `SUPABASE_SECRET_KEY` and the existing JWT, admin, and Razorpay variables locally.
+5. Add `SUPABASE_SECRET_KEY` and the existing JWT and admin variables locally.
 6. Start the API and verify a fresh account registration, login, listing upload, auction, and payment in the isolated project.
 
 Do not execute an old export or import script. None are retained.
