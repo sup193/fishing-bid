@@ -24,7 +24,8 @@ function paidOrder(id, day, quantity = 10, extra = {}) {
     quantity,
     amount: quantity * 400,
     paymentStatus: 'paid',
-    gateway: 'razorpay',
+    gateway: 'upi',
+    paymentMethod: 'upi_qr',
     transactionRef: `pay-${id}`,
     paidAt: `${day}T12:00:00.000Z`,
     ...extra
