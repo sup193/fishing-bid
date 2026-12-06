@@ -29,6 +29,14 @@ test('Gmail app-password formatting is normalized and Resend test senders use SM
     RESEND_API_KEY: 'configured',
     OTP_FROM_EMAIL: 'Fishing Bid <verify@example.test>'
   }), true);
+  assert.equal(usesResend({
+    RESEND_API_KEY: 'your_resend_api_key',
+    OTP_FROM_EMAIL: 'Fishing Bid <verify@example.test>'
+  }), false);
+  assert.equal(usesResend({
+    RESEND_API_KEY: 'replace-with-resend-api-key',
+    OTP_FROM_EMAIL: 'Fishing Bid <verify@example.test>'
+  }), false);
 });
 
 test('registration and password-reset OTPs use the branded Gmail sender', async () => {
