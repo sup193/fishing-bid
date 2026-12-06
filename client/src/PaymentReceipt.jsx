@@ -13,7 +13,7 @@ export default function PaymentReceipt({ payment }) {
   const formatted = date ? new Date(date).toLocaleString('en-IN') : '—';
   const receiptNo = `FB-${String(payment.id || '').replace(/[^a-z0-9]/gi, '').slice(-12).toUpperCase()}`;
   const print = () => {
-    const popup = window.open('', '_blank', 'noopener,noreferrer,width=720,height=800');
+    const popup = window.open('', '_blank', 'width=720,height=800');
     if (!popup) {
       window.alert('Allow pop-ups to print or save this receipt as PDF.');
       return;
