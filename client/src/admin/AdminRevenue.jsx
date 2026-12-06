@@ -49,21 +49,6 @@ export default function AdminRevenue() {
     }
   };
 
-  const reconcileRefund = async row => {
-    setError('');
-    setMessage('');
-    setBusyId(row.paymentId);
-    try {
-      const result = await api.reconcileAdminRefund(row.paymentId);
-      setMessage(`Refund status: ${result.refund?.status || 'updated'}.`);
-      await load();
-    } catch (requestError) {
-      setError(requestError.message);
-    } finally {
-      setBusyId('');
-    }
-  };
-
   return <section className="panel admin-page admin-revenue-page">
     <div className="panel-title"><div><p className="kicker">PAYMENT PERFORMANCE</p><h2>Revenue &amp; refunds</h2></div><button className="admin-refresh" type="button" onClick={() => load().catch(loadError => setError(loadError.message))}><RefreshCw size={15} /> Refresh</button></div>
     <p className="history-note">Totals include verified, non-practice payments. Net revenue is gross paid volume less completed full refunds.</p>
@@ -79,7 +64,7 @@ export default function AdminRevenue() {
       <section className="revenue-breakdown" aria-label="Revenue by payment method">
         <h3>Payment methods</h3>
         {data.byGateway.map(item => <article className="sale-line" key={item.gateway}>
-          <strong>{item.gateway === 'razorpay' ? 'Razorpay' : 'UPI'}</strong>
+          <strong>UPI</strong>
           <span>Gross {money(item.grossPaid)} · Refunded {money(item.refunded)} · Net {money(item.netRevenue)}</span>
           <small>{item.transactions} verified transactions</small>
         </article>)}
@@ -95,17 +80,17 @@ export default function AdminRevenue() {
       </section>
       <section className="revenue-breakdown" aria-label="Refund management">
         <h3>Order refund management</h3>
-        <p className="history-note">Full refunds are allowed only before delivery or completion. Razorpay refunds are automated; UPI refunds require a completed manual transfer and reference.</p>
+        <p className="history-note">Full refunds are allowed only before delivery or completion. UPI refunds are completed manually and recorded with the bank/UPI reference.</p>
         {data.refunds.map(row => <article className="refund-case" key={row.paymentId}>
           <div className="refund-case-details">
             <strong>Order {row.orderNumber} · {row.fishType}</strong>
             <small>Buyer: {row.buyer?.name || 'Unknown buyer'} · Fisherman: {row.fisherman?.name || 'Unknown fisherman'}</small>
-            <small>{row.gateway === 'razorpay' ? 'Razorpay' : 'UPI'} · {money(row.amount)} · Order status: {row.orderStatus}</small>
+            <small>UPI · {money(row.amount)} · Order status: {row.orderStatus}</small>
             {row.refund && <small>Refund: {row.refund.status}{row.refund.gatewayRefundId ? ` · ${row.refund.gatewayRefundId}` : ''}{row.refund.reference ? ` · Reference ${row.refund.reference}` : ''}</small>}
             {row.refund?.gatewayError && <small>{row.refund.gatewayError}</small>}
           </div>
           {row.canRefund && <div className="refund-case-actions">
-            {row.gateway === 'upi' && <label>Completed refund reference<input
+            {<label>Completed refund reference<input
               value={references[row.paymentId] || ''}
               onChange={event => setReferences(current => ({ ...current, [row.paymentId]: event.target.value }))}
               maxLength={40}
@@ -115,10 +100,6 @@ export default function AdminRevenue() {
               {busyId === row.paymentId ? 'Processing…' : 'Issue full refund'}
             </button>
           </div>}
-          {row.gateway === 'razorpay' && ['processing', 'pending'].includes(row.refund?.status)
-            && <button className="button small secondary" type="button" onClick={() => reconcileRefund(row)} disabled={Boolean(busyId)}>
-              {busyId === row.paymentId ? 'Checking…' : 'Reconcile with Razorpay'}
-            </button>}
           {row.refund?.status === 'failed' && <small className="refund-review-note">Refund failed; review the gateway before starting another refund.</small>}
         </article>)}
         {!data.refunds.length && <p className="empty">No verified payments are currently eligible for refund review.</p>}
