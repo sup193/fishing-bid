@@ -55,8 +55,10 @@ export function normalizeSmtpPassword(host, password) {
 }
 
 export function usesResend(env = process.env) {
+  const apiKey = String(env.RESEND_API_KEY || '').trim();
+  const hasRealApiKey = Boolean(apiKey && !/^(your_|replace-with|placeholder)/i.test(apiKey));
   return Boolean(
-    env.RESEND_API_KEY
+    hasRealApiKey
       && env.OTP_FROM_EMAIL
       && !isResendTestSender(env.OTP_FROM_EMAIL)
   );
