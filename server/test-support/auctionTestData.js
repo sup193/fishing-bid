@@ -28,6 +28,12 @@ export async function createAuctionDatabase(databasePath) {
       email: 'other-fisherman@auction.test',
       passwordHash,
       role: 'fisherman'
+    }],
+    ['admin-1', {
+      name: 'Admin',
+      email: 'admin@auction.test',
+      passwordHash,
+      role: 'admin'
     }]
   ]);
   const listings = {
