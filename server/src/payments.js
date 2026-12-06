@@ -6,7 +6,7 @@ export function createUpiPaymentUri({ amount, orderNumber, transactionReference 
     pn: 'Fishing Bid',
     am: Number(amount).toFixed(2),
     cu: 'INR',
-    tn: `Fishing Bid order ${orderNumber}`,
+    tn: orderNumber,
     tr: transactionReference
   });
   return `upi://pay?${params.toString()}`;
