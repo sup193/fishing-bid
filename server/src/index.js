@@ -107,8 +107,6 @@ app.use(
         baseUri: ["'self'"],
         connectSrc: [
           "'self'",
-          'https://api.razorpay.com',
-          'https://checkout.razorpay.com'
         ],
         fontSrc: [
           "'self'",
@@ -119,14 +117,11 @@ app.use(
         frameAncestors: ["'self'"],
         frameSrc: [
           "'self'",
-          'https://api.razorpay.com',
-          'https://*.razorpay.com'
         ],
         imgSrc: ["'self'", 'data:', 'https:'],
         objectSrc: ["'none'"],
         scriptSrc: [
           "'self'",
-          'https://checkout.razorpay.com'
         ],
         scriptSrcAttr: ["'none'"],
         styleSrc: [
@@ -158,12 +153,6 @@ app.use(
 // --------------------------------------------------
 // REQUEST BODY MIDDLEWARE
 // --------------------------------------------------
-
-// Razorpay webhook must receive the raw request body
-app.use(
-  '/api/payments/razorpay/webhook',
-  express.raw({ type: 'application/json' })
-);
 
 app.use(express.json({ limit: '2mb' }));
 
