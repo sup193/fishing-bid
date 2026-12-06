@@ -293,3 +293,17 @@ test('admin can record a completed manual UPI refund only once', async () => {
     Number((revenue.data.summary.grossPaid - revenue.data.summary.refunded).toFixed(2)));
   assert.ok(revenue.data.byGateway.every(item => item.gateway === 'upi'));
 });
+
+
+test('legacy Razorpay checkout and webhook endpoints are no longer exposed', async () => {
+  const buyerToken = await login('buyer-1@auction.test');
+  for (const [pathname, method, body] of [
+    ['/payments/razorpay/orders', 'POST', {}],
+    ['/payments/razorpay/verify', 'POST', {}],
+    ['/payments/razorpay/failure', 'POST', {}],
+    ['/payments/razorpay/webhook', 'POST', {}]
+  ]) {
+    const result = await api(pathname, { token: buyerToken, method, body });
+    assert.equal(result.response.status, 404, `${method} ${pathname} should be removed`);
+  }
+});
