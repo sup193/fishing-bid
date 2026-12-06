@@ -1258,4 +1258,4 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChan
       </div>}
     </div>
   </div>;
-
+}
