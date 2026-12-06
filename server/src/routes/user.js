@@ -1808,8 +1808,24 @@ router.post('/payments/upi/submit-reference', requireAuth, allow('buyer'), async
   if (result.status === 'duplicate_reference') return res.status(409).json({ message: 'This UTR/reference has already been submitted' });
   if (result.status === 'invalid_reference') return res.status(400).json({ message: 'Enter a valid UTR/reference' });
   if (result.status !== 'submitted') return res.status(409).json({ message: 'This payment is no longer eligible for verification' });
+
+  // Notify every administrator when a buyer submits a UPI reference.
+  // The unique notification ID makes retries safe and avoids duplicate alerts.
+  const [admins, order] = await Promise.all([list('users'), get('orders', result.payment.order)]);
+  const adminUsers = admins.filter(user => user.role === 'admin');
+  await Promise.all(adminUsers.map(admin => insert('notifications', {
+    user: admin.id,
+    type: 'upi_payment_submitted',
+    title: 'New UPI payment submitted',
+    message: `${req.user.name || 'A buyer'} submitted UTR ${result.payment.upiUtr} for order ${order?.orderNumber || result.payment.orderNumber || result.payment.order}. Amount: ₹${Number(result.payment.amount).toFixed(2)}. Verify the credit in your bank/UPI app before approving.`,
+    payment: result.payment.id,
+    read: false
+  }, `upi_payment_${result.payment.id}_${admin.id}`)));
+
   res.status(202).json({
     transactionId: result.payment.id,
+    orderNumber: result.payment.orderNumber || order?.orderNumber,
+    amount: Number(result.payment.amount),
     status: result.payment.status,
     verificationStatus: result.payment.verificationStatus,
     referenceSubmittedAt: result.payment.referenceSubmittedAt,
