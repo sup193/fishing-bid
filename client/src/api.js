@@ -96,10 +96,6 @@ export const api = {
     return response.blob();
   },
   createPayment: body => request('/payments/upi/orders', { method: 'POST', body: JSON.stringify(body) }),
-  createRazorpayPayment: body => request('/payments/razorpay/orders', { method: 'POST', body: JSON.stringify(body) }),
-  verifyRazorpayPayment: body => request('/payments/razorpay/verify', { method: 'POST', body: JSON.stringify(body) }),
-  failRazorpayPayment: body => request('/payments/razorpay/failure', { method: 'POST', body: JSON.stringify(body) }),
-  razorpayPaymentStatus: transactionId => request(`/payments/${encodeURIComponent(transactionId)}/status`),
   submitUpiReference: body => request('/payments/upi/submit-reference', { method: 'POST', body: JSON.stringify(body) }),
   upiPaymentStatus: transactionId => request(`/payments/upi/${encodeURIComponent(transactionId)}/status`),
   adminPendingPayments: () => request('/admin/payments/pending'),
@@ -108,7 +104,6 @@ export const api = {
   adminOverview: () => request('/admin/overview'),
   adminRevenue: () => request('/admin/revenue'),
   createAdminRefund: (paymentId, body) => request(`/admin/refunds/${encodeURIComponent(paymentId)}`, { method: 'POST', body: JSON.stringify(body) }),
-  reconcileAdminRefund: paymentId => request(`/admin/refunds/${encodeURIComponent(paymentId)}/reconcile`, { method: 'POST' }),
   adminListings: () => request('/admin/listings'),
   removeAdminListing: id => request(`/admin/listings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   adminUsers: () => request('/admin/users'),
