@@ -6,7 +6,6 @@ import { getFishermanReputation, listFishermanReputations, refreshFishermanReput
 import { evaluatePriceModels, MIN_VERIFIED_SALES_FOR_MODEL, verifiedSaleObservations } from '../pricePrediction.js';
 import { buildDemandInsights, DEMAND_CATEGORIES, evaluateDemandForecast, fishCategory } from '../demandForecast.js';
 import { buildAuctionAnalytics } from '../auctionInsights.js';
-import { createRazorpayRefund, getRazorpayPaymentRefunds, getRazorpayRefund, razorpayConfigured } from '../payments.js';
 import { notifyPaymentStatus } from '../paymentNotifications.js';
 const router = express.Router();
 router.use(requireAuth, allow('admin'));
@@ -103,7 +102,7 @@ router.get('/revenue', async (req, res) => {
   const verifiedPayments = payments.filter(payment => {
     const order = orderById.get(payment.order);
     return ['paid', 'refunded'].includes(payment.status)
-      && ['upi', 'razorpay'].includes(payment.gateway)
+      && payment.gateway === 'upi'
       && !payment.demo && !order?.demo
       && ['paid', 'refunded'].includes(order?.paymentStatus)
       && Number(payment.amount) === Number(order?.amount);
@@ -170,134 +169,23 @@ router.get('/revenue', async (req, res) => {
 });
 router.post('/refunds/:paymentId', async (req, res) => {
   const payment = await get('payments', req.params.paymentId);
-  if (!payment || !['upi', 'razorpay'].includes(payment.gateway)) {
-    return res.status(404).json({ message: 'Eligible payment not found' });
-  }
-  if (typeof req.body?.reason === 'string' && req.body.reason.trim().length > 300) {
-    return res.status(400).json({ message: 'Reason must be 300 characters or fewer' });
-  }
+  if (!payment || payment.gateway !== 'upi') return res.status(404).json({ message: 'Eligible UPI payment not found' });
+  if (typeof req.body?.reason === 'string' && req.body.reason.trim().length > 300) return res.status(400).json({ message: 'Reason must be 300 characters or fewer' });
   const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim().toUpperCase() : '';
-  if (payment.gateway === 'upi' && !/^[A-Z\d]{6,40}$/.test(reference)) {
-    return res.status(400).json({ message: 'Enter the completed UPI refund reference (6–40 letters or numbers)' });
-  }
-  if (payment.gateway === 'razorpay' && !razorpayConfigured()) {
-    return res.status(503).json({ message: 'Razorpay credentials are not configured for this environment' });
-  }
-  if (payment.gateway === 'razorpay' && !payment.gatewayPaymentId) {
-    return res.status(409).json({ message: 'This payment has no verified Razorpay payment ID' });
-  }
+  if (!/^[A-Z\d]{6,40}$/.test(reference)) return res.status(400).json({ message: 'Enter the completed UPI refund reference (6–40 letters or numbers)' });
   const refundId = `refund_${payment.id}`;
-  const attempt = await beginFullRefund({
-    refundId,
-    paymentId: payment.id,
-    adminId: req.user.id,
-    reason: typeof req.body?.reason === 'string' ? req.body.reason.trim() : '',
-    reference,
-    now: new Date().toISOString()
-  });
-  if (attempt.status === 'ineligible') return res.status(409).json({ message: 'Only verified paid orders not yet delivered or completed can be refunded' });
+  const attempt = await beginFullRefund({ refundId, paymentId: payment.id, adminId: req.user.id,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason.trim() : '', reference, now: new Date().toISOString() });
+  if (attempt.status === 'ineligible') return res.status(409).json({ message: 'Only verified paid UPI orders not yet delivered or completed can be refunded' });
   if (attempt.status === 'invalid_amount') return res.status(409).json({ message: 'The payment amount is not eligible for a full refund' });
   if (attempt.status === 'invalid_reference') return res.status(400).json({ message: 'A valid UPI refund reference is required' });
   if (attempt.status === 'duplicate_reference') return res.status(409).json({ message: 'This UPI refund reference has already been recorded' });
   if (attempt.status === 'already_exists') return res.status(409).json({ message: `A refund already exists with status ${attempt.refund.status}` });
   if (attempt.status !== 'created') return res.status(409).json({ message: 'The refund could not be started' });
-
-  if (payment.gateway === 'upi') {
-    const result = await finalizeFullRefund({
-      refundId,
-      providerStatus: 'processed',
-      reference,
-      now: new Date().toISOString()
-    });
-    if (result.status !== 'refunded') return res.status(409).json({ message: 'The manual refund could not be finalized' });
-    await notifyPaymentStatus(result.payment, 'refunded', result.order);
-    return res.json({ message: 'UPI refund recorded as completed.', refund: result.refund });
-  }
-
-  try {
-    const providerRefund = await createRazorpayRefund(payment.gatewayPaymentId, {
-      amount: Math.round(Number(payment.amount) * 100),
-      notes: { tidemarket_order_id: payment.order, tidemarket_refund_id: refundId }
-    });
-    if (providerRefund.payment_id !== payment.gatewayPaymentId
-      || Number(providerRefund.amount) !== Math.round(Number(payment.amount) * 100)
-      || providerRefund.currency !== 'INR') {
-      await update('refunds', refundId, {
-        gatewayRefundId: providerRefund.id || null,
-        gatewayError: 'Provider refund details did not match the application payment'
-      });
-      return res.status(502).json({ message: 'Razorpay returned mismatching refund details; reconcile this refund before taking further action' });
-    }
-    if (!['processed', 'pending', 'failed'].includes(providerRefund.status)) {
-      await update('refunds', refundId, {
-        gatewayRefundId: providerRefund.id || null,
-        gatewayError: `Unexpected Razorpay refund status: ${String(providerRefund.status || 'unknown').slice(0, 80)}`
-      });
-      return res.status(502).json({ message: 'Razorpay returned an unknown refund status; reconcile this refund before taking further action' });
-    }
-    const result = await finalizeFullRefund({
-      refundId,
-      providerStatus: providerRefund.status,
-      gatewayRefundId: providerRefund.id,
-      now: new Date().toISOString()
-    });
-    if (result.status === 'refunded') await notifyPaymentStatus(result.payment, 'refunded', result.order);
-    if (result.status === 'pending') await notifyPaymentStatus(payment, 'refund_pending', await get('orders', payment.order));
-    if (result.status === 'failed') {
-      await notifyPaymentStatus(payment, 'refund_failed', await get('orders', payment.order));
-      return res.status(502).json({ message: 'Razorpay could not complete this refund', refund: result.refund });
-    }
-    return res.status(result.status === 'pending' ? 202 : 200).json({ message: result.status === 'pending' ? 'Razorpay refund is processing.' : 'Razorpay refund completed.', refund: result.refund });
-  } catch (error) {
-    console.error(`Razorpay refund request failed for ${refundId}:`, error.message);
-    await update('refunds', refundId, { gatewayError: String(error.message || 'Gateway request failed').slice(0, 200) });
-    await notifyPaymentStatus(payment, 'refund_pending', await get('orders', attempt.refund.order));
-    return res.status(502).json({
-      message: 'Razorpay refund status could not be confirmed. Reconcile this refund before taking further action.',
-      refundId
-    });
-  }
-});
-router.post('/refunds/:paymentId/reconcile', async (req, res) => {
-  const payment = await get('payments', req.params.paymentId);
-  const refund = (await list('refunds')).find(item => item.payment === req.params.paymentId);
-  if (!payment || payment.gateway !== 'razorpay' || !refund || !['processing', 'pending'].includes(refund.status)) {
-    return res.status(404).json({ message: 'Unresolved Razorpay refund not found' });
-  }
-  let providerRefund;
-  try {
-    if (refund.gatewayRefundId) {
-      providerRefund = await getRazorpayRefund(payment.gatewayPaymentId, refund.gatewayRefundId);
-    } else {
-      const result = await getRazorpayPaymentRefunds(payment.gatewayPaymentId);
-      const matches = (result.items || []).filter(item =>
-        item.payment_id === payment.gatewayPaymentId
-        && Number(item.amount) === Math.round(Number(refund.amount) * 100)
-        && item.notes?.tidemarket_order_id === refund.order);
-      if (matches.length !== 1) {
-        return res.status(409).json({ message: matches.length ? 'Multiple matching Razorpay refunds require manual review' : 'No matching Razorpay refund was found; do not retry it automatically' });
-      }
-      [providerRefund] = matches;
-    }
-  } catch (error) {
-    console.error(`Razorpay refund reconciliation failed for ${refund.id}:`, error.message);
-    return res.status(502).json({ message: 'Could not reconcile this refund with Razorpay' });
-  }
-  if (providerRefund.payment_id !== payment.gatewayPaymentId
-    || Number(providerRefund.amount) !== Math.round(Number(refund.amount) * 100)
-    || !['processed', 'pending', 'failed'].includes(providerRefund.status)) {
-    return res.status(409).json({ message: 'Razorpay refund details do not match this full refund' });
-  }
-  const result = await finalizeFullRefund({
-    refundId: refund.id,
-    providerStatus: providerRefund.status,
-    gatewayRefundId: providerRefund.id,
-    now: new Date().toISOString()
-  });
-  if (result.status === 'refunded') await notifyPaymentStatus(result.payment, 'refunded', result.order);
-  if (result.status === 'failed') await notifyPaymentStatus(payment, 'refund_failed', await get('orders', refund.order));
-  if (result.status === 'pending') await notifyPaymentStatus(payment, 'refund_pending', await get('orders', refund.order));
-  return res.status(result.status === 'pending' ? 202 : 200).json({ refund: result.refund });
+  const result = await finalizeFullRefund({ refundId, providerStatus: 'processed', reference, now: new Date().toISOString() });
+  if (result.status !== 'refunded') return res.status(409).json({ message: 'The manual UPI refund could not be finalized' });
+  await notifyPaymentStatus(result.payment, 'refunded', result.order);
+  return res.json({ message: 'UPI refund recorded as completed.', refund: result.refund });
 });
 router.post('/fishermen', async (req, res) => {
   try {
@@ -327,7 +215,7 @@ router.post('/fishermen', async (req, res) => {
     res.status(400).json({ message: error.message });
   }
 });
-router.get('/fishermen/:id', async (req, res) => { const fisherman = await get('users', req.params.id); if (!fisherman || fisherman.role !== 'fisherman') return res.status(404).json({ message: 'Fisherman not found' }); const listings = (await list('listings')).filter(item => item.fisherman === fisherman.id); const auctions = await list('auctions'); const bids = await list('bids'); const orders = (await list('orders')).filter(item => item.fisherman === fisherman.id); const paidOrders = orders.filter(order => order.paymentStatus === 'paid' && ['razorpay', 'upi'].includes(order.gateway)); const fish = listings.map(listing => { const auction = auctions.find(item => item.listing === listing.id); const fishBids = auction ? bids.filter(item => item.auction === auction.id) : []; const sale = orders.find(item => item.listing === listing.id); const paidSale = paidOrders.find(item => item.listing === listing.id); return { ...listing, auction: auction || null, bids: fishBids.length, highestBid: Math.max(0, ...fishBids.map(item => Number(item.amount || 0))), saleAmount: Number(paidSale?.amount || 0), saleStatus: sale ? `${sale.orderStatus} · payment ${sale.paymentStatus}` : listing.status }; }); res.json({ fisherman: sanitizeUser(fisherman), reputation: await getFishermanReputation(fisherman.id), listings: fish, orders, totalGained: paidOrders.reduce((total, order) => total + Number(order.amount || 0), 0) }); });
+router.get('/fishermen/:id', async (req, res) => { const fisherman = await get('users', req.params.id); if (!fisherman || fisherman.role !== 'fisherman') return res.status(404).json({ message: 'Fisherman not found' }); const listings = (await list('listings')).filter(item => item.fisherman === fisherman.id); const auctions = await list('auctions'); const bids = await list('bids'); const orders = (await list('orders')).filter(item => item.fisherman === fisherman.id); const paidOrders = orders.filter(order => order.paymentStatus === 'paid' && order.gateway === 'upi'); const fish = listings.map(listing => { const auction = auctions.find(item => item.listing === listing.id); const fishBids = auction ? bids.filter(item => item.auction === auction.id) : []; const sale = orders.find(item => item.listing === listing.id); const paidSale = paidOrders.find(item => item.listing === listing.id); return { ...listing, auction: auction || null, bids: fishBids.length, highestBid: Math.max(0, ...fishBids.map(item => Number(item.amount || 0))), saleAmount: Number(paidSale?.amount || 0), saleStatus: sale ? `${sale.orderStatus} · payment ${sale.paymentStatus}` : listing.status }; }); res.json({ fisherman: sanitizeUser(fisherman), reputation: await getFishermanReputation(fisherman.id), listings: fish, orders, totalGained: paidOrders.reduce((total, order) => total + Number(order.amount || 0), 0) }); });
 router.get('/reputation', async (req, res) => res.json(await listFishermanReputations()));
 router.get('/reviews', async (req, res) => res.json(sortNewest(await list('reviews'))));
 router.patch('/reviews/:id/moderation', async (req, res) => {
