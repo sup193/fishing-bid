@@ -11,7 +11,7 @@ export function createUpiPaymentUri({ amount, orderNumber, transactionReference 
   }
   const parameters = new URLSearchParams({
     pa: UPI_RECIPIENT_ID,
-    pn: 'TideMarket',
+    pn: 'Supriya',
     am: numericAmount.toFixed(2),
     cu: 'INR',
     tn: String(orderNumber || ''),

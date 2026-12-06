@@ -39,7 +39,12 @@ export default function TransactionHistory({ title = 'Transaction history', admi
   }, [admin]);
 
   useEffect(() => {
-    load().catch(err => setError(err.message));
+    let active = true;
+    const refresh = () => load().catch(err => { if (active) setError(err.message); });
+    refresh();
+    // Keep the admin queue current so newly submitted payments appear without a manual refresh.
+    const interval = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [load]);
 
   const review = async (payment, action) => {
@@ -78,6 +83,7 @@ export default function TransactionHistory({ title = 'Transaction history', admi
           <span>Amount: ₹{Number(payment.amount).toFixed(2)} · UPI ID: {payment.upiRecipientId}</span>
           <span>Submitted UTR: <strong>{payment.upiUtr}</strong></span>
           <small>{formattedDate(payment.referenceSubmittedAt)} · {payment.status.replaceAll('_', ' ')}</small>
+          <small>Check the actual credit in the recipient bank/UPI account before approving. A screenshot or UTR alone is not proof.</small>
         </div>
         <div className="upi-review-actions">
           <button className="button small primary" type="button" onClick={() => review(payment, 'verify')} disabled={Boolean(reviewingId)}>
@@ -100,6 +106,9 @@ export default function TransactionHistory({ title = 'Transaction history', admi
           <small>Transaction ID: {transaction.id}</small>
           <small>{paymentMethodLabel(transaction)}{transaction.upiUtr ? ` · UTR ${transaction.upiUtr}` : ''}</small>
           <small>{formattedDate(transaction.referenceSubmittedAt || transaction.paidAt || transaction.createdAt)} · {transaction.quantity} kg</small>
+          {transaction.gateway === 'upi' && <div className="receipt-actions">
+            <button className="button secondary small" type="button" onClick={() => window.print()}>Print / Save receipt as PDF</button>
+          </div>}
           {transaction.demo && <small className="practice-history-note">Practice data · no real payment processed</small>}
         </div>
         <div className="transaction-amount">

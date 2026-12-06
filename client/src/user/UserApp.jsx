@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import TransactionHistory from '../TransactionHistory.jsx';
+import PaymentReceipt from '../PaymentReceipt.jsx';
 import { sampleImageFor, sampleImageForFishType } from '../fishImages.js';
 import BuyerHistory from './BuyerHistory.jsx';
 import PricePredictionTool, { PricePredictionSummary } from '../PricePredictionTool.jsx';
@@ -1098,6 +1099,7 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChan
   const onStatusChangeRef = useRef(onStatusChange);
   const [address, setAddress] = useState('');
   const [payment, setPayment] = useState(null);
+  const previousPaymentStatus = useRef(null);
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
@@ -1107,6 +1109,16 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChan
   useDialogAccessibility({ open: true, dialogRef, onClose, focusKey: type });
   const paymentTransactionId = payment?.transactionId;
   const paymentStatus = payment?.status;
+  useEffect(() => {
+    if (previousPaymentStatus.current === 'pending_verification' && paymentStatus === 'paid') {
+      window.alert('Payment approved! Your Fishing Bid order is now confirmed.');
+      onStatusChangeRef.current?.();
+    } else if (previousPaymentStatus.current === 'pending_verification' && paymentStatus === 'rejected') {
+      window.alert('Payment reference rejected. ' + (payment?.rejectionReason || 'Please contact support.'));
+      onStatusChangeRef.current?.();
+    }
+    previousPaymentStatus.current = paymentStatus;
+  }, [paymentStatus, payment?.rejectionReason]);
   useEffect(() => {
     if (!paymentTransactionId || paymentStatus !== 'pending_verification') return undefined;
     let active = true;
@@ -1215,6 +1227,7 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChan
             <button className="button primary full" type="submit" disabled={submittingReference}>{submittingReference ? 'Submitting reference…' : 'Submit payment reference'}</button>
           </form>
         </>}
+        {payment.status !== 'pending' && <PaymentReceipt payment={payment} />}
         {copyMessage && <p className="form-hint" role="status">{copyMessage}</p>}
         {error && payment.status !== 'pending' && <p className="form-error" role="alert">{error}</p>}
         <button className="button secondary full" type="button" onClick={onClose}>Close</button>
