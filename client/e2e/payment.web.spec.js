@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 import { e2eApiUrl, e2eWebUrl } from './urls.js';
 
 test('guest returns to the selected listing after login and can start Razorpay checkout', async ({ page }) => {
