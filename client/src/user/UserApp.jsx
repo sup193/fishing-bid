@@ -251,7 +251,7 @@ function MarketTrendChart({ data, loading, error, days, onDaysChange, fishType, 
         </svg>
       </div>
       <div className="market-trend-legend">{sources.map(source => <span key={source.key}><i style={{ backgroundColor: source.color }} />{source.label}</span>)}</div>
-      <p className="market-trend-footnote">Auction bars show each listing’s latest observed auction price (the starting bid until the first bid); fixed-price bars show listed prices. Paid-sale bars use verified Razorpay and UPI orders divided by order quantity. All prices are per kg.</p>
+      <p className="market-trend-footnote">Auction bars show each listing’s latest observed auction price (the starting bid until the first bid); fixed-price bars show listed prices. Paid-sale bars use verified UPI orders divided by order quantity. All prices are per kg.</p>
     </>}
   </section>;
 }
@@ -687,15 +687,6 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     setTransactionRefresh(value => value + 1);
     return payment;
   };
-  const startRazorpayPayment = async form => {
-    if (!user) return onAuth('login', selectedListingPath());
-    const payment = await api.createRazorpayPayment({
-      ...(checkout.type === 'auction' ? { auctionId: selected.auction.id } : { listingId: selected.id }),
-      address: form.address
-    });
-    setTransactionRefresh(value => value + 1);
-    return payment;
-  };
   const submitUpiReference = async (transactionId, utr) => {
     const result = await api.submitUpiReference({ transactionId, utr });
     setTransactionRefresh(value => value + 1);
@@ -1113,40 +1104,161 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
         {message && <p className={messageType === 'success' ? 'success-notice' : 'notice'} role="status">{message}</p>}
       </section>
     </main>}
-    {checkout && <CheckoutForm type={checkout.type} onClose={() => setCheckout(null)} onSubmit={startPayment} onSubmitRazorpay={startRazorpayPayment} onSubmitReference={submitUpiReference} onStatusChange={() => setTransactionRefresh(value => value + 1)} />}
+    {checkout && <CheckoutForm type={checkout.type} onClose={() => setCheckout(null)} onSubmit={startPayment} onSubmitReference={submitUpiReference} onStatusChange={() => setTransactionRefresh(value => value + 1)} />}
   </div>;
 }
 
-let razorpayScriptPromise;
+function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChange }) {
+  const dialogRef = useRef(null);
+  const onStatusChangeRef = useRef(onStatusChange);
+  const [address, setAddress] = useState('');
+  const [payment, setPayment] = useState(null);
+  const previousPaymentStatus = useRef(null);
+  const [utr, setUtr] = useState('');
+  const [error, setError] = useState('');
+  const [copyMessage, setCopyMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [submittingReference, setSubmittingReference] = useState(false);
+  const operationInProgress = useRef(false);
+  onStatusChangeRef.current = onStatusChange;
+  useDialogAccessibility({ open: true, dialogRef, onClose, focusKey: type });
+  const paymentTransactionId = payment?.transactionId;
+  const paymentStatus = payment?.status;
 
-function loadRazorpayCheckout() {
-  if (window.Razorpay) return Promise.resolve();
-  if (!razorpayScriptPromise) {
-    razorpayScriptPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.async = true;
-      script.onload = () => window.Razorpay
-        ? resolve()
-        : reject(new Error('Razorpay Checkout could not be initialized.'));
-      script.onerror = () => reject(new Error('Could not load Razorpay Checkout. Check your connection and try again.'));
-      document.body.appendChild(script);
-    }).catch(error => {
-      razorpayScriptPromise = null;
-      throw error;
-    });
-  }
-  return razorpayScriptPromise;
-}
+  useEffect(() => {
+    if (previousPaymentStatus.current === 'pending_verification' && paymentStatus === 'paid') {
+      window.alert('Payment approved! Your Fishing Bid order is now confirmed.');
+      onStatusChangeRef.current?.();
+    } else if (previousPaymentStatus.current === 'pending_verification' && paymentStatus === 'rejected') {
+      window.alert('Payment reference rejected. ' + (payment?.rejectionReason || 'Please contact support.'));
+      onStatusChangeRef.current?.();
+    }
+    previousPaymentStatus.current = paymentStatus;
+  }, [paymentStatus, payment?.rejectionReason]);
 
-function mergeRazorpayStatus(current, status) {
-  const { amount, ...details } = status;
-  return current
-    ? { ...current, ...details }
-    : { ...details, displayAmount: Number(amount) };
-}
+  useEffect(() => {
+    if (!paymentTransactionId || paymentStatus !== 'pending_verification') return undefined;
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const status = await api.upiPaymentStatus(paymentTransactionId);
+        if (!active) return;
+        setPayment(current => {
+          if (!current) return current;
+          if (current.status === status.status && current.verificationStatus === status.verificationStatus
+            && current.rejectionReason === status.rejectionReason && current.paidAt === status.paidAt) return current;
+          return { ...current, ...status };
+        });
+        if (['paid', 'rejected'].includes(status.status)) onStatusChangeRef.current?.();
+      } catch {
+        if (active) setError('Could not refresh payment status. Your submitted reference is still recorded.');
+      }
+    };
+    const interval = window.setInterval(refreshStatus, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [paymentStatus, paymentTransactionId]);
 
-function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitReference, onStatusChange }) {
+  const submit = async event => {
+    event.preventDefault();
+    if (operationInProgress.current) return;
+    operationInProgress.current = true;
+    setLoading(true);
+    setError('');
+    try {
+      setPayment(await onSubmit({ address }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+      operationInProgress.current = false;
+    }
+  };
+
+  const submitReference = async event => {
+    event.preventDefault();
+    setSubmittingReference(true);
+    setError('');
+    try {
+      const result = await onSubmitReference(payment.transactionId, utr);
+      setPayment(current => ({
+        ...current,
+        status: result.status,
+        verificationStatus: result.verificationStatus,
+        referenceSubmittedAt: result.referenceSubmittedAt,
+        upiUtr: utr.trim().toUpperCase()
+      }));
+      setUtr('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmittingReference(false);
+    }
+  };
+
+  const copyValue = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyMessage(`${label} copied.`);
+    } catch {
+      setCopyMessage(`Could not copy ${label.toLowerCase()}. Select and copy it manually.`);
+    }
+  };
+  const currencyAmount = payment
+    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(Number(payment.amount))
+    : '';
+
+  return <div className="modal-backdrop" onClick={onClose}>
+    <div ref={dialogRef} className={`modal ${payment ? 'upi-checkout-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="checkout-title" onClick={event => event.stopPropagation()}>
+      <button className="close" type="button" aria-label="Close checkout" onClick={onClose}>×</button>
+      <p className="kicker">{type === 'buyout' ? 'BUYOUT ORDER' : 'AUCTION CHECKOUT'}</p>
+      <h2 id="checkout-title">{payment ? 'Pay by UPI QR' : 'Complete your payment'}</h2>
+      {!payment ? <form onSubmit={submit}>
+        <label htmlFor="checkout-address">Delivery or pickup address</label>
+        <textarea id="checkout-address" name="address" aria-label="Delivery or pickup address" data-dialog-autofocus="true" placeholder="Delivery or pickup address" value={address} onChange={event => setAddress(event.target.value)} rows="3" required />
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="button primary full" type="submit" disabled={loading}>{loading ? 'Preparing UPI QR…' : 'Continue with UPI QR'}</button>
+      </form> : <div className="upi-payment-details">
+        <div className="upi-payment-summary">
+          <strong>{currencyAmount}</strong>
+          <span>Exact bill amount · Order {payment.orderNumber}</span>
+        </div>
+        {payment.status === 'paid' ? <p className="success-notice" role="status">Payment verified. Your order is being processed.</p>
+          : payment.status === 'rejected' ? <p className="notice" role="alert">This payment reference was rejected. {payment.rejectionReason || 'Please contact support or retry from the listing.'}</p>
+            : payment.status === 'pending_verification' ? <p className="upi-pending" role="status">Your reference has been submitted. The order remains unpaid while an administrator verifies the payment.</p>
+              : <div className="upi-qr-layout">
+                <div className="upi-qr-code" role="img" aria-label={`UPI payment QR for order ${payment.orderNumber}, amount ${currencyAmount}`}>
+                  <QRCodeSVG value={payment.paymentUri} size={220} level="M" title={`Pay ${currencyAmount} for order ${payment.orderNumber}`} />
+                </div>
+                <div className="upi-payment-info">
+                  <p><span>Pay to</span><strong>{payment.upiRecipientId}</strong></p>
+                  <p><span>Payment reference</span><strong>{payment.upiPaymentReference}</strong></p>
+                  <div className="upi-copy-actions">
+                    <button className="button secondary small" type="button" onClick={() => copyValue(payment.upiRecipientId, 'UPI ID')}>Copy UPI ID</button>
+                    <button className="button secondary small" type="button" onClick={() => copyValue(payment.upiPaymentReference, 'Payment reference')}>Copy payment reference</button>
+                  </div>
+                  <a className="button primary full" href={payment.paymentUri}>Open UPI application</a>
+                </div>
+              </div>}
+        {payment.status === 'pending' && <>
+          <p className="upi-instructions">Scan the QR code or open your UPI app and pay the exact amount shown. After payment, enter the UTR/reference from your payment receipt. Generating a QR code is not proof of payment.</p>
+          <form className="upi-reference-form" onSubmit={submitReference}>
+            <label htmlFor="upi-utr">UPI UTR / reference number</label>
+            <input id="upi-utr" name="utr" autoComplete="off" minLength={6} maxLength={40} pattern="[A-Za-z0-9]{6,40}" value={utr} onChange={event => setUtr(event.target.value)} required />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="button primary full" type="submit" disabled={submittingReference}>{submittingReference ? 'Submitting reference…' : 'Submit payment reference'}</button>
+          </form>
+        </>}
+        {payment.status !== 'pending' && <PaymentReceipt payment={payment} />}
+        {copyMessage && <p className="form-hint" role="status">{copyMessage}</p>}
+        {error && payment.status !== 'pending' && <p className="form-error" role="alert">{error}</p>}
+        <button className="button secondary full" type="button" onClick={onClose}>Close</button>
+      </div>}
+    </div>
+  </div>;
+}{ type, onClose, onSubmit, onSubmitRazorpay, onSubmitReference, onStatusChange }) {
   const dialogRef = useRef(null);
   const onStatusChangeRef = useRef(onStatusChange);
   const [address, setAddress] = useState('');
