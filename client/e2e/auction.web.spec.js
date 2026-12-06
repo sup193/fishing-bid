@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 import { e2eWebUrl } from './urls.js';
 
 async function login(page, email) {
