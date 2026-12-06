@@ -8,9 +8,9 @@ The Expo app uses Expo Router for role-based navigation and Expo SecureStore for
 - **Fisherman:** post fixed-price or auction listings, see price estimates and verified demand guidance without automatic price or quantity changes, review advisory catch recommendations, stop auctions, review buyer orders, advance paid orders through processing/delivery/completion, view verified sales, monitor bids, and review transactions.
 - **Admin:** view marketplace totals and recent orders, filter aggregated demand analytics by date/species/category/location, review rolling forecast performance, moderate listings, manage fisherman accounts, approve fisherman registrations, monitor bids, and review transactions.
 
-Demand forecasts use a transparent weighted moving average over verified, non-demo Razorpay-paid order quantities. At least three distinct sale days are required for an individual forecast; otherwise the app shows that there is insufficient data. Listings and bids are displayed only as activity context, not as realized sales. Forecasts and catch recommendations are advisory and do not guarantee future sales.
+Demand forecasts use a transparent weighted moving average over verified, non-demo UPI-paid order quantities. At least three distinct sale days are required for an individual forecast; otherwise the app shows that there is insufficient data. Listings and bids are displayed only as activity context, not as realized sales. Forecasts and catch recommendations are advisory and do not guarantee future sales.
 
-Razorpay checkout is not available inside the native app. Buyers can use the website to complete a payment; this Expo app only displays transaction data and never creates or marks a payment as paid without server verification. Do not expose Razorpay secrets through `EXPO_PUBLIC_` variables or load the web Checkout script in React Native. Native checkout requires Razorpay's supported React Native SDK plus Android/iOS configuration and must call the same authenticated backend order and verification APIs.
+UPI QR checkout is completed in the web app. The native app displays transaction data and does not mark a payment as paid; only administrator verification of the UTR/reference can confirm the incoming transfer.
 
 ## Run locally
 
