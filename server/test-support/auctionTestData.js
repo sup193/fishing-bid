@@ -156,6 +156,12 @@ export async function createAuctionDatabase(databasePath) {
         orderNumber: 'test-settlement-order',
         buyer: 'buyer-1',
         amount: 8400,
+        currency: 'INR',
+        gateway: 'upi',
+        paymentMethod: 'upi_qr',
+        upiRecipientId: 'itssupriyak1@okaxis',
+        upiPaymentReference: 'TMSETTLEMENTPAYMENT01',
+        verificationStatus: 'awaiting_payment',
         status: 'pending'
       }
     },
