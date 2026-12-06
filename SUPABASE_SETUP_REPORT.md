@@ -2,9 +2,9 @@
 
 ## Status
 
-The legacy database integration has been removed from the active repository. The application now uses the existing Express JWT/bcrypt authentication and the Supabase PostgreSQL client on the backend.
+This is a historical implementation report describing the initial database migration work. It is not a current verification of the hosted Supabase project. The user has since confirmed that the required Supabase migrations have been applied. Do not rerun completed migrations; use `supabase/README.md` for the current migration order and apply only a new, unapplied migration when required.
 
-The SQL migration was created but has not been executed in the hosted Supabase project. No live database operation or live Storage upload was tested because no backend `.env` or `SUPABASE_*` process variables were available. No old records or export datasets were imported.
+This code audit did not query or modify live Supabase data, and did not test live Storage uploads. Existing application records were not intentionally deleted.
 
 ## Audit and cleanup
 
