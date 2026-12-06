@@ -10,7 +10,7 @@ On a new project, run the migrations in order in the Supabase SQL Editor:
 6. [`migrations/202612060001_full_payment_refunds.sql`](./migrations/202612060001_full_payment_refunds.sql)
 7. [`migrations/202612070001_remove_razorpay_payment_attempt.sql`](./migrations/202612070001_remove_razorpay_payment_attempt.sql)
 
-For an existing Fishing Bid project with the first three migrations already applied, apply only `202611240001_fisherman_registration_approval.sql`. It replaces the OTP-consumption and fisherman-review functions, changes approval indexes to cover fishermen only, and queues existing unverified fisherman accounts for review without deleting user records.
+For an existing project that already has the prior application migrations applied, apply only `202612070001_remove_razorpay_payment_attempt.sql`. Do not rerun migrations that have already succeeded. The new migration removes an unused payment-attempt RPC and does not delete payment, order, or refund records.
 
 The migration creates:
 
