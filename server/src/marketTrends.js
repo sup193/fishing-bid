@@ -33,7 +33,7 @@ export function buildMarketTrendPoints({ listings, auctions, bids, orders, start
   }
   for (const order of orders) {
     const listing = listingById.get(order.listing);
-    if (order.paymentStatus !== 'paid' || !['razorpay', 'upi'].includes(order.gateway)
+    if (order.paymentStatus !== 'paid' || order.gateway !== 'upi'
       || order.demo || listing?.demo) continue;
     const quantity = Number(order.quantity ?? listing?.quantity);
     const amount = Number(order.amount);
