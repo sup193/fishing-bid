@@ -10,7 +10,7 @@ The Expo app uses Expo Router for role-based navigation and Expo SecureStore for
 
 Demand forecasts use a transparent weighted moving average over verified, non-demo Razorpay-paid order quantities. At least three distinct sale days are required for an individual forecast; otherwise the app shows that there is insufficient data. Listings and bids are displayed only as activity context, not as realized sales. Forecasts and catch recommendations are advisory and do not guarantee future sales.
 
-Razorpay checkout is not yet available inside the native app. Buyers can use the website to complete a payment; the app does not create or mark a payment as paid without a verified checkout.
+Razorpay checkout is not available inside the native app. Buyers can use the website to complete a payment; this Expo app only displays transaction data and never creates or marks a payment as paid without server verification. Do not expose Razorpay secrets through `EXPO_PUBLIC_` variables or load the web Checkout script in React Native. Native checkout requires Razorpay's supported React Native SDK plus Android/iOS configuration and must call the same authenticated backend order and verification APIs.
 
 ## Run locally
 

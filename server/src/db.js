@@ -25,6 +25,7 @@ export const TABLES = Object.freeze({
   bids: 'bids',
   orders: 'orders',
   payments: 'payments',
+  refunds: 'refunds',
   notifications: 'notifications',
   reviews: 'reviews',
   disputes: 'disputes',
@@ -50,6 +51,7 @@ const fields = Object.freeze({
   bids: ['auction', 'buyer', 'amount', 'type', 'riskReviewNeeded', 'riskFlags', 'demo'],
   orders: ['orderNumber', 'auction', 'listing', 'buyer', 'fisherman', 'quantity', 'amount', 'paymentStatus', 'orderStatus', 'purchaseType', 'paymentMethod', 'gateway', 'gatewayOrderId', 'transactionRef', 'address', 'expectedDeliveryAt', 'deliveredAt', 'paidAt', 'cancellationActor', 'demo'],
   payments: ['order', 'orderNumber', 'buyer', 'fisherman', 'listing', 'amount', 'currency', 'gateway', 'status', 'mode', 'gatewayOrderId', 'gatewayPaymentId', 'paymentMethod', 'failureReason', 'paidAt', 'upiRecipientId', 'upiPaymentReference', 'upiUtr', 'referenceSubmittedAt', 'verificationStatus', 'verifiedBy', 'verifiedAt', 'rejectionReason', 'demo'],
+  refunds: ['payment', 'order', 'buyer', 'fisherman', 'amount', 'currency', 'gateway', 'status', 'gatewayRefundId', 'reference', 'reason', 'requestedBy', 'gatewayError', 'previousOrderStatus', 'processedAt'],
   notifications: ['user', 'auction', 'bid', 'type', 'title', 'message', 'read'],
   reviews: ['order', 'fisherman', 'buyer', 'listing', 'rating', 'comment', 'status', 'moderationNote', 'moderatedBy', 'moderatedAt'],
   disputes: ['order', 'fisherman', 'buyer', 'listing', 'complaint', 'status', 'finding', 'adminNote', 'reviewedBy', 'reviewedAt'],
@@ -856,6 +858,76 @@ export async function createBuyoutOrder({ listing, buyerId, address }) {
   return normalizeRow(data);
 }
 
+export async function createRazorpayPaymentAttempt({ orderId, buyerId, paymentId, mode }) {
+  const timestamp = new Date().toISOString();
+  if (isLocalDatabase()) {
+    const store = readLocalDb();
+    const order = store.orders?.[orderId];
+    if (!order || order.buyer !== buyerId) return { status: 'not_found' };
+    if (order.paymentStatus === 'paid') return { status: 'already_paid' };
+    if (!['pending', 'failed'].includes(order.paymentStatus || 'pending')
+      || ['cancelled', 'canceled', 'expired'].includes(order.orderStatus)) return { status: 'ineligible' };
+    const amount = Number(order.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100))
+      || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) return { status: 'invalid_amount' };
+    if (order.purchaseType === 'buyout') {
+      const listing = store.listings?.[order.listing];
+      if (!listing || listing.saleMode !== 'sale' || listing.status !== 'reserved' || listing.reservedBy !== buyerId) {
+        return { status: 'ineligible' };
+      }
+    } else if (order.purchaseType === 'auction') {
+      const auction = store.auctions?.[order.auction];
+      if (!auction || auction.status !== 'completed' || auction.winner !== buyerId) return { status: 'ineligible' };
+    } else {
+      return { status: 'ineligible' };
+    }
+
+    const existing = Object.entries(store.payments || {})
+      .map(([id, payment]) => ({ id, ...payment }))
+      .find(payment => payment.order === orderId
+        && ['creating', 'pending', 'pending_verification'].includes(payment.status));
+    if (existing) {
+      if (existing.gateway === 'razorpay' && existing.status === 'pending' && existing.gatewayOrderId) {
+        return { status: 'existing', payment: existing };
+      }
+      return { status: 'active_other_payment' };
+    }
+
+    const payment = {
+      order: orderId,
+      orderNumber: order.orderNumber,
+      buyer: buyerId,
+      fisherman: order.fisherman,
+      listing: order.listing,
+      amount: Number(amount.toFixed(2)),
+      currency: 'INR',
+      gateway: 'razorpay',
+      status: 'creating',
+      mode,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      demo: Boolean(order.demo)
+    };
+    store.payments ??= {};
+    store.payments[paymentId] = payment;
+    writeLocalDb(store);
+    return { status: 'created', payment: { id: paymentId, ...payment } };
+  }
+
+  const { data, error } = await initSupabase().rpc('tidemarket_create_razorpay_payment_attempt', {
+    p_payment_id: paymentId,
+    p_order_id: orderId,
+    p_buyer_id: buyerId,
+    p_mode: mode,
+    p_now: timestamp
+  });
+  if (error) throw error;
+  return {
+    ...data,
+    payment: normalizeRow(data?.payment)
+  };
+}
+
 export async function createUpiPaymentAttempt({ orderId, buyerId, paymentId, upiPaymentReference, upiRecipientId, now }) {
   const timestamp = new Date(now).toISOString();
   if (isLocalDatabase()) {
@@ -1064,27 +1136,196 @@ export async function reviewUpiPayment({ transactionId, action, adminId, reason,
   };
 }
 
-export async function markPaymentPaid(transaction, payment, paidAt) {
+export async function beginFullRefund({ refundId, paymentId, adminId, reason, reference, now }) {
+  const timestamp = new Date(now).toISOString();
   if (isLocalDatabase()) {
-    const saved = await update('payments', transaction.id, {
+    const store = readLocalDb();
+    const existing = store.refunds?.[refundId];
+    if (existing) return { status: 'already_exists', refund: { id: refundId, ...existing } };
+    const payment = store.payments?.[paymentId];
+    const orderId = payment?.order;
+    const order = orderId && store.orders?.[orderId];
+    if (!payment || !order || payment.status !== 'paid' || order.paymentStatus !== 'paid'
+      || payment.demo || order.demo || !['upi', 'razorpay'].includes(payment.gateway)
+      || (payment.currency || 'INR') !== 'INR'
+      || Number(payment.amount) !== Number(order.amount)) return { status: 'ineligible' };
+    if (['delivered', 'completed', 'refund-pending'].includes(order.orderStatus)) return { status: 'ineligible' };
+    const amount = Number(payment.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(Math.round(amount * 100))
+      || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) return { status: 'invalid_amount' };
+    if (payment.gateway === 'upi' && !/^[a-z\d]{6,40}$/i.test(reference || '')) return { status: 'invalid_reference' };
+    if (payment.gateway === 'upi' && Object.values(store.refunds || {}).some(refund =>
+      refund.gateway === 'upi' && String(refund.reference || '').toUpperCase() === reference.toUpperCase())) {
+      return { status: 'duplicate_reference' };
+    }
+
+    const refund = {
+      payment: paymentId,
+      order: orderId,
+      buyer: order.buyer,
+      fisherman: order.fisherman,
+      amount: Number(amount.toFixed(2)),
+      currency: payment.currency || 'INR',
+      gateway: payment.gateway,
+      status: 'processing',
+      reference: reference || null,
+      reason: String(reason || '').trim().slice(0, 300),
+      requestedBy: adminId,
+      previousOrderStatus: order.orderStatus || 'processing',
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
+    store.refunds ??= {};
+    store.refunds[refundId] = refund;
+    store.orders[orderId] = { ...order, orderStatus: 'refund-pending', updatedAt: timestamp };
+    writeLocalDb(store);
+    return { status: 'created', refund: { id: refundId, ...refund } };
+  }
+  const { data, error } = await initSupabase().rpc('tidemarket_begin_full_refund', {
+    p_refund_id: refundId,
+    p_payment_id: paymentId,
+    p_admin_id: adminId,
+    p_reason: String(reason || '').trim().slice(0, 300),
+    p_reference: reference || null,
+    p_now: timestamp
+  });
+  if (error) throw error;
+  return { ...data, refund: normalizeRow(data?.refund) };
+}
+
+export async function finalizeFullRefund({ refundId, providerStatus, gatewayRefundId, reference, now }) {
+  if (!['processed', 'pending', 'failed'].includes(providerStatus)) {
+    throw new Error('Unsupported refund provider status');
+  }
+  const timestamp = new Date(now).toISOString();
+  if (isLocalDatabase()) {
+    const store = readLocalDb();
+    const refund = store.refunds?.[refundId];
+    if (!refund) return { status: 'not_found' };
+    if (refund.status === 'refunded') return { status: 'refunded', refund: { id: refundId, ...refund } };
+    if (!['processing', 'pending'].includes(refund.status)) return { status: 'ineligible' };
+    const payment = store.payments?.[refund.payment];
+    const order = store.orders?.[refund.order];
+    if (!payment || !order) return { status: 'ineligible' };
+    if (providerStatus === 'pending') {
+      const updatedRefund = { ...refund, status: 'pending', gatewayRefundId: gatewayRefundId || refund.gatewayRefundId, updatedAt: timestamp };
+      store.refunds[refundId] = updatedRefund;
+      writeLocalDb(store);
+      return { status: 'pending', refund: { id: refundId, ...updatedRefund } };
+    }
+    if (providerStatus === 'failed') {
+      const updatedRefund = { ...refund, status: 'failed', gatewayRefundId: gatewayRefundId || refund.gatewayRefundId, updatedAt: timestamp };
+      store.refunds[refundId] = updatedRefund;
+      if (order.orderStatus === 'refund-pending') {
+        store.orders[refund.order] = { ...order, orderStatus: refund.previousOrderStatus, updatedAt: timestamp };
+      }
+      writeLocalDb(store);
+      return { status: 'failed', refund: { id: refundId, ...updatedRefund } };
+    }
+    if (payment.status !== 'paid' || order.paymentStatus !== 'paid'
+      || order.orderStatus !== 'refund-pending' || Number(payment.amount) !== Number(refund.amount)
+      || Number(order.amount) !== Number(refund.amount)) return { status: 'ineligible' };
+    const updatedRefund = {
+      ...refund,
+      status: 'refunded',
+      gatewayRefundId: gatewayRefundId || refund.gatewayRefundId,
+      reference: reference || refund.reference,
+      processedAt: timestamp,
+      updatedAt: timestamp
+    };
+    const updatedPayment = { ...payment, status: 'refunded', updatedAt: timestamp };
+    const updatedOrder = {
+      ...order,
+      paymentStatus: 'refunded',
+      orderStatus: 'cancelled',
+      cancellationActor: 'admin',
+      updatedAt: timestamp
+    };
+    store.refunds[refundId] = updatedRefund;
+    store.payments[refund.payment] = updatedPayment;
+    store.orders[refund.order] = updatedOrder;
+    writeLocalDb(store);
+    return {
+      status: 'refunded',
+      refund: { id: refundId, ...updatedRefund },
+      payment: { id: refund.payment, ...updatedPayment },
+      order: { id: refund.order, ...updatedOrder }
+    };
+  }
+  const { data, error } = await initSupabase().rpc('tidemarket_finalize_full_refund', {
+    p_refund_id: refundId,
+    p_provider_status: providerStatus,
+    p_gateway_refund_id: gatewayRefundId || null,
+    p_reference: reference || null,
+    p_now: timestamp
+  });
+  if (error) throw error;
+  return {
+    ...data,
+    refund: normalizeRow(data?.refund),
+    payment: normalizeRow(data?.payment),
+    order: normalizeRow(data?.order)
+  };
+}
+
+export async function updateOrderUnlessRefundPending(orderId, changes) {
+  const result = await transact('orders', orderId, current => {
+    if (!current || current.orderStatus === 'refund-pending') return null;
+    return { ...current, ...changes };
+  });
+  if (result.value?.orderStatus === 'refund-pending') return { status: 'refund_pending', order: result.value };
+  if (!result.value) return { status: 'not_found', order: null };
+  return { status: 'updated', order: result.value };
+}
+
+export async function markPaymentPaid(transaction, payment, paidAt, verifiedAt = new Date().toISOString()) {
+  if (isLocalDatabase()) {
+    const store = readLocalDb();
+    const currentPayment = store.payments?.[transaction.id];
+    if (!currentPayment) return null;
+    if (currentPayment.status === 'paid') {
+      return currentPayment.gatewayPaymentId === payment.id
+        ? { id: transaction.id, ...currentPayment }
+        : null;
+    }
+    if (currentPayment.status !== 'pending' || currentPayment.gatewayOrderId !== transaction.gatewayOrderId) return null;
+    if (Object.entries(store.payments || {}).some(([id, item]) =>
+      id !== transaction.id && item.gatewayPaymentId === payment.id)) return null;
+    const orderId = currentPayment.order;
+    const order = store.orders?.[orderId];
+    if (!order || order.paymentStatus !== 'pending') return null;
+    const updatedPayment = {
+      ...currentPayment,
       status: 'paid',
       gatewayPaymentId: payment.id,
-      paymentMethod: payment.method,
-      paidAt
-    });
-    const order = await get('orders', transaction.order);
-    if (!order) return null;
-    await update('orders', order.id, {
+      paymentMethod: payment.method || null,
+      paidAt,
+      verifiedAt,
+      updatedAt: new Date().toISOString()
+    };
+    const updatedOrder = {
+      ...order,
       paymentStatus: 'paid',
       orderStatus: 'processing',
       paymentMethod: 'razorpay',
       gateway: 'razorpay',
-      gatewayOrderId: transaction.gatewayOrderId,
+      gatewayOrderId: currentPayment.gatewayOrderId,
       transactionRef: payment.id,
-      paidAt
-    });
-    if (order.listing) await update('listings', order.listing, { status: 'sold', reservedBy: null });
-    return saved;
+      paidAt,
+      updatedAt: new Date().toISOString()
+    };
+    store.payments[transaction.id] = updatedPayment;
+    store.orders[orderId] = updatedOrder;
+    if (order.listing && store.listings?.[order.listing]) {
+      store.listings[order.listing] = {
+        ...store.listings[order.listing],
+        status: 'sold',
+        reservedBy: null,
+        updatedAt: updatedOrder.updatedAt
+      };
+    }
+    writeLocalDb(store);
+    return { id: transaction.id, ...updatedPayment };
   }
   const { data, error } = await initSupabase().rpc('tidemarket_mark_payment_paid', {
     p_payment_id: transaction.id,
@@ -1092,6 +1333,7 @@ export async function markPaymentPaid(transaction, payment, paidAt) {
       id: payment.id,
       method: payment.method || null,
       paidAt,
+      verifiedAt,
       gatewayOrderId: transaction.gatewayOrderId
     }
   });
@@ -1101,21 +1343,39 @@ export async function markPaymentPaid(transaction, payment, paidAt) {
 
 export async function markPaymentFailed(transaction, reason) {
   if (isLocalDatabase()) {
-    const saved = await update('payments', transaction.id, {
+    const store = readLocalDb();
+    const currentPayment = store.payments?.[transaction.id];
+    if (!currentPayment || !['creating', 'pending'].includes(currentPayment.status)) return currentPayment ? { id: transaction.id, ...currentPayment } : null;
+    const timestamp = new Date().toISOString();
+    const failedPayment = {
+      ...currentPayment,
       status: 'failed',
-      failureReason: String(reason || 'Payment was not completed').slice(0, 160)
-    });
-    const order = await get('orders', transaction.order);
-    if (order) {
-      await update('orders', order.id, { paymentStatus: 'failed', orderStatus: 'payment-failed' });
+      failureReason: String(reason || 'Payment was not completed').slice(0, 160),
+      updatedAt: timestamp
+    };
+    store.payments[transaction.id] = failedPayment;
+    const order = store.orders?.[currentPayment.order];
+    if (order && order.paymentStatus !== 'paid') {
+      store.orders[currentPayment.order] = {
+        ...order,
+        paymentStatus: 'failed',
+        orderStatus: 'payment-failed',
+        updatedAt: timestamp
+      };
       if (order.listing && order.purchaseType === 'buyout') {
-        const listing = await get('listings', order.listing);
+        const listing = store.listings?.[order.listing];
         if (listing?.status === 'reserved' && listing.reservedBy === order.buyer) {
-          await update('listings', listing.id, { status: 'available', reservedBy: null });
+          store.listings[order.listing] = {
+            ...listing,
+            status: 'available',
+            reservedBy: null,
+            updatedAt: timestamp
+          };
         }
       }
     }
-    return saved;
+    writeLocalDb(store);
+    return { id: transaction.id, ...failedPayment };
   }
   const { data, error } = await initSupabase().rpc('tidemarket_mark_payment_failed', {
     p_payment_id: transaction.id,

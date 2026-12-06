@@ -9,7 +9,7 @@ import path from 'node:path';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { get, insert, list, update, remove, createAuctionForListing, createBuyoutOrder, createUpiPaymentAttempt, submitUpiPaymentReference, markPaymentPaid as persistPaymentPaid, markPaymentFailed as persistPaymentFailed, transact, uploadFishImage, getPendingRegistration, getLatestFishermanRegistrationRequest, consumePendingRegistration, issuePasswordResetOtp, consumePasswordResetOtp, resetPasswordWithToken, initSupabase, where, sortNewest, sortAmount, sortEnd, sanitizeUser, makeId } from '../db.js';
+import { get, insert, list, update, remove, createAuctionForListing, createBuyoutOrder, createRazorpayPaymentAttempt, createUpiPaymentAttempt, submitUpiPaymentReference, markPaymentPaid as persistPaymentPaid, markPaymentFailed as persistPaymentFailed, finalizeFullRefund, updateOrderUnlessRefundPending, transact, uploadFishImage, getPendingRegistration, getLatestFishermanRegistrationRequest, consumePendingRegistration, issuePasswordResetOtp, consumePasswordResetOtp, resetPasswordWithToken, initSupabase, where, sortNewest, sortAmount, sortEnd, sanitizeUser, makeId } from '../db.js';
 import { buildMarketTrendPoints } from '../marketTrends.js';
 import { buildDemandInsights } from '../demandForecast.js';
 import { allow, requireAuth, signUser } from '../auth.js';
@@ -18,8 +18,10 @@ import { getFishermanReputation, getPublicReputationSummaries, isVerifiedPaidOrd
 import { makePricePrediction, normalizePredictionInput } from '../pricePrediction.js';
 import { analyzeAuctionActivity, buildAuctionInsights } from '../auctionInsights.js';
 import { applyAuctionOffer, auctionBidderIds, minimumBidFor, publicAuction, recalculateAuctionOffers } from '../auctionBidding.js';
-import { captureRazorpayPayment, createRazorpayOrder, createUpiPaymentUri, getRazorpayPayment, razorpayConfigured, UPI_RECIPIENT_ID, verifyRazorpaySignature, verifyRazorpayWebhookSignature } from '../payments.js';
+import { captureRazorpayPayment, createRazorpayOrder, createUpiPaymentUri, getRazorpayOrderPayments, getRazorpayPayment, razorpayConfigured, razorpayMode, UPI_RECIPIENT_ID, verifyRazorpaySignature, verifyRazorpayWebhookSignature } from '../payments.js';
 import { sendOtpEmail } from '../emailService.js';
+import { notifyPaymentStatus } from '../paymentNotifications.js';
+import { createPaymentReceiptPdf } from '../pdfInvoice.js';
 
 const router = express.Router();
 function fishermanOrderView(order, listing) {
@@ -60,6 +62,11 @@ const limitFishDetection = (req, res, next) => {
 const validMoney = value => Number.isFinite(value) && value > 0
   && Number.isSafeInteger(Math.round(value * 100))
   && Math.abs(value * 100 - Math.round(value * 100)) < 1e-7;
+async function isPracticeOrder(order) {
+  if (order?.demo) return true;
+  if (!order?.listing) return false;
+  return Boolean((await get('listings', order.listing))?.demo);
+}
 const publicUser = user => ({
   id: user.id,
   name: user.name,
@@ -437,25 +444,38 @@ async function beginRazorpayPayment(order, address) {
     error.status = 400;
     throw error;
   }
-  if (order.paymentStatus === 'paid') {
-    const error = new Error('This order has already been paid');
-    error.status = 409;
-    throw error;
-  }
-
   if (address) await update('orders', order.id, { address });
-  const transaction = await insert('payments', {
-    order: order.id,
-    orderNumber: order.orderNumber,
-    buyer: order.buyer,
-    fisherman: order.fisherman,
-    listing: order.listing,
-    amount: Number(order.amount),
-    currency: 'INR',
-    gateway: 'razorpay',
-    status: 'creating',
-    mode: 'test'
+  const attempt = await createRazorpayPaymentAttempt({
+    orderId: order.id,
+    buyerId: order.buyer,
+    paymentId: makeId('payment'),
+    mode: razorpayMode()
   });
+  if (attempt.status !== 'created' && attempt.status !== 'existing') {
+    const statusCode = attempt.status === 'not_found' ? 404 : attempt.status === 'invalid_amount' ? 400 : 409;
+    const messages = {
+      not_found: 'Order not found',
+      already_paid: 'This order has already been paid',
+      invalid_amount: 'Order amount is invalid',
+      active_other_payment: 'Another payment attempt is still active for this order.',
+      ineligible: 'This order is no longer eligible for payment'
+    };
+    throw Object.assign(new Error(messages[attempt.status] || messages.ineligible), { status: statusCode });
+  }
+  const transaction = attempt.payment;
+  if (attempt.status === 'existing') {
+    return {
+      keyId: process.env.RAZORPAY_KEY_ID,
+      gatewayOrderId: transaction.gatewayOrderId,
+      transactionId: transaction.id,
+      orderNumber: transaction.orderNumber,
+      amount: Math.round(Number(transaction.amount) * 100),
+      currency: transaction.currency || 'INR',
+      name: 'TideMarket',
+      description: `Payment for ${transaction.orderNumber}`,
+      reused: true
+    };
+  }
 
   try {
     const gatewayOrder = await createRazorpayOrder({
@@ -463,6 +483,9 @@ async function beginRazorpayPayment(order, address) {
       receipt: String(order.orderNumber).slice(0, 40),
       notes: { tideMarketOrder: order.id }
     });
+    if (!gatewayOrder?.id || Number(gatewayOrder.amount) !== amount || gatewayOrder.currency !== 'INR') {
+      throw new Error('Razorpay returned an order that does not match the application order');
+    }
     await update('payments', transaction.id, {
       gatewayOrderId: gatewayOrder.id,
       status: 'pending'
@@ -482,35 +505,32 @@ async function beginRazorpayPayment(order, address) {
       amount: gatewayOrder.amount,
       currency: gatewayOrder.currency,
       name: 'TideMarket',
-      description: `Payment for ${order.orderNumber}`
+      description: `Payment for ${order.orderNumber}`,
+      reused: false
     };
   } catch (error) {
-    await update('payments', transaction.id, {
-      status: 'failed',
-      failureReason: 'Could not create a payment session'
-    });
-    await update('orders', order.id, { paymentStatus: 'failed', orderStatus: 'payment-failed' });
-    if (order.listing && order.purchaseType === 'buyout') {
-      const listing = await get('listings', order.listing);
-      if (listing?.status === 'reserved' && listing.reservedBy === order.buyer) {
-        await update('listings', listing.id, { status: 'available', reservedBy: null });
-      }
-    }
+    await failPayment(transaction, 'Could not create a payment session');
     console.error('Razorpay order creation failed:', error.message);
     throw Object.assign(new Error('Could not start payment. Check the Razorpay test credentials and try again.'), { status: 502 });
   }
 }
 
 async function failPayment(transaction, reason) {
-  await persistPaymentFailed(transaction, reason);
+  const failedPayment = await persistPaymentFailed(transaction, reason);
+  if (failedPayment?.status === 'failed') {
+    const order = await get('orders', failedPayment.order);
+    await notifyPaymentStatus(failedPayment, 'failed', order);
+  }
 }
 
 async function markPaymentPaid(transaction, payment) {
   const order = await get('orders', transaction.order);
   if (!order) return null;
   const paidAt = payment.created_at ? new Date(payment.created_at * 1000).toISOString() : new Date().toISOString();
-  const paidTransaction = await persistPaymentPaid(transaction, payment, paidAt);
+  const verifiedAt = new Date().toISOString();
+  const paidTransaction = await persistPaymentPaid(transaction, payment, paidAt, verifiedAt);
   if (!paidTransaction) return null;
+  await notifyPaymentStatus(paidTransaction, 'paid', order);
   if (order.fisherman) await refreshFishermanReputation(order.fisherman);
   return paidTransaction;
 }
@@ -603,6 +623,7 @@ router.post('/auth/register', async (req, res) => {
       expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString()
     });
   } catch (error) {
+    if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
     res.status(error.status || 400).json({ message: error.message });
   }
 });
@@ -690,6 +711,7 @@ router.post('/auth/resend-otp', async (req, res) => {
     }
     return res.json({ status: 'pending', message: 'A new verification code was sent.', email, expiresAt });
   } catch (error) {
+    if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
     res.status(error.status || 500).json({ message: error.message });
   }
 });
@@ -1607,6 +1629,81 @@ router.get('/bid-monitoring', requireAuth, allow('fisherman', 'admin'), async (r
   }).sort((a, b) => new Date(b.endTime || 0) - new Date(a.endTime || 0)));
 });
 router.get('/orders', requireAuth, async (req, res) => { const key = req.user.role === 'buyer' ? 'buyer' : req.user.role === 'fisherman' ? 'fisherman' : null; const orders = key ? where(await list('orders'), { [key]: req.user.id }) : await list('orders'); if (req.user.role !== 'fisherman') return res.json(sortNewest(orders)); const listings = await list('listings'); res.json(sortNewest(orders).map(order => fishermanOrderView(order, listings.find(item => item.id === order.listing) || null))); });
+router.get('/orders/:id/invoice', requireAuth, allow('buyer', 'admin'), async (req, res) => {
+  const order = await get('orders', req.params.id);
+  if (!order || (req.user.role === 'buyer' && order.buyer !== req.user.id)) {
+    return res.status(404).json({ message: 'Order not found' });
+  }
+  if (order.demo) return res.status(409).json({ message: 'Practice orders do not have payment receipts' });
+  if (!['paid', 'refunded'].includes(order.paymentStatus)) {
+    return res.status(409).json({ message: 'A receipt is available only for a verified payment' });
+  }
+  const payment = (await list('payments')).find(item => item.order === order.id
+    && ['paid', 'refunded'].includes(item.status)
+    && ['upi', 'razorpay'].includes(item.gateway)
+    && !item.demo
+    && Number(item.amount) === Number(order.amount));
+  if (!payment) return res.status(409).json({ message: 'A receipt is available only for a verified payment' });
+  const [buyer, fisherman, listing] = await Promise.all([
+    get('users', order.buyer),
+    get('users', order.fisherman),
+    get('listings', order.listing)
+  ]);
+  const pdf = createPaymentReceiptPdf({ order, payment, buyer, fisherman, listing });
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="TideMarket-Receipt-${order.id.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf"`,
+    'Content-Length': pdf.length,
+    'Cache-Control': 'private, no-store'
+  });
+  res.send(pdf);
+});
+function paymentStatusView(payment) {
+  return {
+    transactionId: payment.id,
+    orderNumber: payment.orderNumber,
+    amount: Number(payment.amount),
+    currency: payment.currency || 'INR',
+    gateway: payment.gateway,
+    status: payment.status,
+    paymentMethod: payment.paymentMethod || null,
+    createdAt: payment.createdAt || null,
+    paidAt: payment.paidAt || null,
+    verifiedAt: payment.verifiedAt || null,
+    failureReason: payment.failureReason || null
+  };
+}
+
+function razorpayPaymentMatchesOrder(transaction, payment) {
+  return payment?.order_id === transaction.gatewayOrderId
+    && Number(payment.amount) === Math.round(Number(transaction.amount) * 100)
+    && payment.currency === 'INR';
+}
+
+async function validateRazorpayOrder(order, buyerId) {
+  if (!order || order.buyer !== buyerId) return { status: 'not_found' };
+  if (order.paymentStatus === 'paid') return { status: 'already_paid' };
+  if (!['pending', 'failed'].includes(order.paymentStatus || 'pending')
+    || ['cancelled', 'canceled', 'expired'].includes(order.orderStatus)) {
+    return { status: 'ineligible' };
+  }
+  if (order.purchaseType === 'buyout') {
+    const listing = await get('listings', order.listing);
+    return listing?.saleMode === 'sale' && listing.status === 'reserved' && listing.reservedBy === buyerId
+      ? { status: 'eligible' }
+      : { status: 'ineligible' };
+  }
+  if (order.purchaseType === 'auction') {
+    const auction = await get('auctions', order.auction);
+    if (!auction) return { status: 'ineligible' };
+    const settled = await refreshAuction(auction);
+    return settled.status === 'completed' && settled.winner === buyerId
+      ? { status: 'eligible' }
+      : { status: 'ineligible' };
+  }
+  return { status: 'ineligible' };
+}
+
 router.post('/payments/razorpay/webhook', async (req, res) => {
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) return res.status(503).json({ message: 'Razorpay webhook secret is not configured' });
   const signature = req.get('x-razorpay-signature');
@@ -1618,31 +1715,111 @@ router.post('/payments/razorpay/webhook', async (req, res) => {
   } catch {
     return res.status(400).json({ message: 'Invalid Razorpay webhook payload' });
   }
+  if (['refund.processed', 'refund.failed'].includes(event.event)) {
+    const refundEvent = event.payload?.refund?.entity;
+    if (!refundEvent?.id || !refundEvent.payment_id) {
+      return res.status(400).json({ message: 'Razorpay refund event is missing its payment or refund ID' });
+    }
+    const refunds = await list('refunds');
+    let refund = refunds.find(item => item.gatewayRefundId === refundEvent.id
+      || item.id === refundEvent.notes?.tidemarket_refund_id);
+    if (!refund) {
+      const payment = (await list('payments')).find(item => item.gatewayPaymentId === refundEvent.payment_id);
+      refund = refunds.find(item => item.payment === payment?.id && ['processing', 'pending'].includes(item.status));
+    }
+    if (!refund || !['processing', 'pending'].includes(refund.status)) {
+      return res.status(202).json({ received: true, ignored: true });
+    }
+    const payment = await get('payments', refund.payment);
+    const expectedStatus = event.event === 'refund.processed' ? 'processed' : 'failed';
+    const expectedAmount = Math.round(Number(refund.amount) * 100);
+    if (!payment || payment.gatewayPaymentId !== refundEvent.payment_id
+      || Number(refundEvent.amount) !== expectedAmount
+      || (refundEvent.currency && refundEvent.currency !== 'INR')
+      || refundEvent.status !== expectedStatus) {
+      return res.status(400).json({ message: 'Razorpay refund does not match the recorded full refund' });
+    }
+    const result = await finalizeFullRefund({
+      refundId: refund.id,
+      providerStatus: expectedStatus,
+      gatewayRefundId: refundEvent.id,
+      now: new Date().toISOString()
+    });
+    if (result.status === 'refunded') await notifyPaymentStatus(result.payment, 'refunded', result.order);
+    if (result.status === 'failed') {
+      await notifyPaymentStatus(payment, 'refund_failed', await get('orders', refund.order));
+    }
+    return res.json({ received: true, status: result.status });
+  }
   if (!['payment.captured', 'order.paid', 'payment.failed'].includes(event.event)) return res.json({ received: true });
 
-  const payment = event.payload?.payment?.entity;
-  if (!payment?.order_id) return res.status(400).json({ message: 'Razorpay event is missing its payment order' });
-  const transaction = (await list('payments')).find(item => item.gatewayOrderId === payment.order_id);
+  let payment = event.payload?.payment?.entity || null;
+  const orderEntity = event.payload?.order?.entity || null;
+  const gatewayOrderId = payment?.order_id || orderEntity?.id;
+  if (!gatewayOrderId) return res.status(400).json({ message: 'Razorpay event is missing its payment order' });
+  const transaction = (await list('payments')).find(item => item.gatewayOrderId === gatewayOrderId);
   if (!transaction) {
-    console.warn('Ignoring Razorpay webhook for an unknown order:', payment.order_id);
+    console.warn('Ignoring Razorpay webhook for an unknown order:', gatewayOrderId);
     return res.status(202).json({ received: true, ignored: true });
   }
   if (transaction.status === 'paid') return res.json({ received: true });
   if (transaction.status !== 'pending') return res.json({ received: true, ignored: true });
 
   if (event.event === 'payment.failed') {
-    await failPayment(transaction, payment.error_description || 'Razorpay payment failed');
+    if (!payment?.id) return res.status(400).json({ message: 'Razorpay event is missing its payment ID' });
+    let confirmedPayment;
+    try {
+      confirmedPayment = await getRazorpayPayment(payment.id);
+    } catch (error) {
+      console.error('Razorpay webhook payment lookup failed:', error.message);
+      return res.status(502).json({ message: 'Could not reconcile the Razorpay payment event' });
+    }
+    if (!razorpayPaymentMatchesOrder(transaction, confirmedPayment)) {
+      return res.status(400).json({ message: 'Razorpay payment does not match the recorded order' });
+    }
+    if (confirmedPayment.status === 'captured') {
+      if (!await markPaymentPaid(transaction, confirmedPayment)) {
+        return res.status(409).json({ message: 'Payment could not be finalized for this order' });
+      }
+      return res.json({ received: true });
+    }
+    if (confirmedPayment.status !== 'failed') return res.status(202).json({ received: true, ignored: true });
+    await failPayment(transaction, confirmedPayment.error_description || 'Razorpay payment failed');
     return res.json({ received: true });
   }
-  if (payment.status !== 'captured' || Number(payment.amount) !== Math.round(Number(transaction.amount) * 100) || payment.currency !== 'INR') {
+
+  if (event.event === 'order.paid' && !payment?.id) {
+    let orderPayments;
+    try {
+      orderPayments = await getRazorpayOrderPayments(gatewayOrderId);
+    } catch (error) {
+      console.error('Razorpay order payment lookup failed:', error.message);
+      return res.status(502).json({ message: 'Could not reconcile the paid Razorpay order' });
+    }
+    payment = (orderPayments.items || []).find(item => item.status === 'captured'
+      && razorpayPaymentMatchesOrder(transaction, item));
+    if (!payment) return res.status(502).json({ message: 'No matching captured payment was found for the paid Razorpay order' });
+  }
+  if (!payment?.id || !razorpayPaymentMatchesOrder(transaction, payment) || payment.status !== 'captured') {
     console.error('Razorpay captured payment does not match its transaction:', transaction.id);
     return res.status(400).json({ message: 'Razorpay payment does not match the recorded order' });
   }
-  if (!await markPaymentPaid(transaction, payment)) return res.status(404).json({ message: 'Order not found for Razorpay payment' });
+  if (!await markPaymentPaid(transaction, payment)) return res.status(409).json({ message: 'Payment could not be finalized for this order' });
   res.json({ received: true });
 });
 router.post('/payments/razorpay/orders', requireAuth, allow('buyer'), async (req, res) => {
-  if (!razorpayConfigured()) return res.status(503).json({ message: 'Razorpay test mode is not configured. Add a Test Mode RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to the root .env file.' });
+  if (!razorpayConfigured()) return res.status(503).json({ message: 'Razorpay credentials are not configured for this environment' });
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'Provide a valid payment request' });
+  }
+  const selectors = ['orderId', 'auctionId', 'listingId'].filter(key => req.body[key] !== undefined);
+  if (selectors.length !== 1 || selectors.some(key => typeof req.body[key] !== 'string' || !req.body[key].trim())) {
+    return res.status(400).json({ message: 'Provide exactly one valid orderId, auctionId, or listingId' });
+  }
+  if (req.body.address !== undefined
+    && (typeof req.body.address !== 'string' || req.body.address.trim().length > 500)) {
+    return res.status(400).json({ message: 'Address must be 500 characters or fewer' });
+  }
   let order;
   if (req.body.orderId) {
     order = await get('orders', req.body.orderId);
@@ -1651,12 +1828,14 @@ router.post('/payments/razorpay/orders', requireAuth, allow('buyer'), async (req
     const auction = await get('auctions', req.body.auctionId);
     if (!auction) return res.status(404).json({ message: 'Auction not found' });
     const refreshed = await refreshAuction(auction);
+    if (refreshed.status === 'cancelled') return res.status(409).json({ message: 'Cancelled auctions cannot be paid' });
     if (refreshed.status !== 'completed' || refreshed.winner !== req.user.id) return res.status(403).json({ message: 'Only the winning buyer can checkout this completed bid' });
     order = (await list('orders')).find(item => item.auction === auction.id);
     if (!order) return res.status(404).json({ message: 'Winning order not found' });
   } else if (req.body.listingId) {
     const listing = await get('listings', req.body.listingId);
     if (!listing || listing.saleMode !== 'sale') return res.status(400).json({ message: 'This fish is not available for direct purchase' });
+    if (listing.demo) return res.status(409).json({ message: 'Practice listings cannot be purchased' });
     const existing = (await list('orders')).find(item => item.listing === listing.id && item.purchaseType === 'buyout' && item.paymentStatus === 'pending');
     if (existing && existing.buyer !== req.user.id) return res.status(409).json({ message: 'This fish is currently reserved for another buyer’s payment' });
     if (existing) {
@@ -1668,21 +1847,43 @@ router.post('/payments/razorpay/orders', requireAuth, allow('buyer'), async (req
   } else {
     return res.status(400).json({ message: 'Provide a listingId, auctionId, or orderId' });
   }
+  if (await isPracticeOrder(order)) return res.status(409).json({ message: 'Practice listings cannot be purchased' });
+  const eligibility = await validateRazorpayOrder(order, req.user.id);
+  if (eligibility.status !== 'eligible') {
+    const statusCode = eligibility.status === 'not_found' ? 404 : 409;
+    const message = eligibility.status === 'already_paid'
+      ? 'This order has already been paid'
+      : 'This order is no longer eligible for payment';
+    return res.status(statusCode).json({ message });
+  }
   try {
     const payment = await beginRazorpayPayment(order, req.body.address);
-    res.status(201).json(payment);
+    res.status(payment.reused ? 200 : 201).json(payment);
   } catch (error) {
     res.status(error.status || 502).json({ message: error.message });
   }
 });
 router.post('/payments/razorpay/verify', requireAuth, allow('buyer'), async (req, res) => {
+  if (!razorpayConfigured()) return res.status(503).json({ message: 'Razorpay credentials are not configured for this environment' });
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ message: 'Payment verification details are required' });
+  }
   const { transactionId, razorpay_order_id: gatewayOrderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
+  if (![transactionId, gatewayOrderId, paymentId, signature].every(value => typeof value === 'string' && value.trim())) {
+    return res.status(400).json({ message: 'Payment verification details are incomplete' });
+  }
   const transaction = await get('payments', transactionId);
   if (!transaction || transaction.buyer !== req.user.id) return res.status(404).json({ message: 'Payment attempt not found' });
-  if (transaction.status === 'paid') return res.json(transaction);
-  if (transaction.status !== 'pending' || transaction.gatewayOrderId !== gatewayOrderId) return res.status(409).json({ message: 'Payment attempt is no longer pending' });
+  if (transaction.status === 'paid') {
+    if (transaction.gatewayOrderId === gatewayOrderId && transaction.gatewayPaymentId === paymentId) {
+      return res.json(paymentStatusView(transaction));
+    }
+    return res.status(409).json({ message: 'Payment attempt was already completed with another payment' });
+  }
+  if (transaction.status !== 'pending' || transaction.gatewayOrderId !== gatewayOrderId) {
+    return res.status(409).json({ message: 'Payment attempt is no longer pending' });
+  }
   if (!verifyRazorpaySignature(gatewayOrderId, paymentId, signature)) {
-    await failPayment(transaction, 'Payment signature could not be verified');
     return res.status(400).json({ message: 'Payment signature could not be verified' });
   }
 
@@ -1694,7 +1895,7 @@ router.post('/payments/razorpay/verify', requireAuth, allow('buyer'), async (req
     console.error('Razorpay payment verification failed:', error.message);
     return res.status(502).json({ message: 'Payment verification is temporarily unavailable. Check transaction history before retrying.' });
   }
-  if (payment.order_id !== gatewayOrderId || Number(payment.amount) !== expectedAmount || payment.currency !== 'INR') {
+  if (!razorpayPaymentMatchesOrder(transaction, payment) || Number(payment.amount) !== expectedAmount) {
     return res.status(400).json({ message: 'Payment details do not match this order' });
   }
   if (payment.status === 'authorized') {
@@ -1705,22 +1906,56 @@ router.post('/payments/razorpay/verify', requireAuth, allow('buyer'), async (req
       return res.status(502).json({ message: 'Razorpay authorized the payment but capture could not be confirmed. Check transaction history before retrying.' });
     }
   }
+  if (payment.status === 'failed') {
+    await failPayment(transaction, payment.error_description || 'Razorpay payment failed');
+    return res.status(402).json({ message: 'Razorpay did not capture this payment' });
+  }
   if (payment.status !== 'captured') {
-    await failPayment(transaction, 'Payment was not captured');
     return res.status(402).json({ message: 'Payment was not captured by Razorpay' });
   }
 
   const paidTransaction = await markPaymentPaid(transaction, payment);
-  if (!paidTransaction) return res.status(404).json({ message: 'Order not found for this payment' });
-  res.json(paidTransaction);
+  if (!paidTransaction) return res.status(409).json({ message: 'Payment could not be finalized for this order' });
+  res.json(paymentStatusView(paidTransaction));
 });
 router.post('/payments/razorpay/failure', requireAuth, allow('buyer'), async (req, res) => {
+  if (!razorpayConfigured()) return res.status(503).json({ message: 'Razorpay credentials are not configured for this environment' });
+  if (!req.body || typeof req.body.transactionId !== 'string'
+    || typeof req.body.razorpay_payment_id !== 'string'
+    || typeof req.body.razorpay_order_id !== 'string') {
+    return res.status(400).json({ message: 'A Razorpay payment ID and order ID are required to confirm a failed payment' });
+  }
   const transaction = await get('payments', req.body.transactionId);
   if (!transaction || transaction.buyer !== req.user.id) return res.status(404).json({ message: 'Payment attempt not found' });
-  if (transaction.status === 'pending') {
-    await failPayment(transaction, req.body.reason || 'Payment was cancelled');
+  if (transaction.status === 'paid') return res.json(paymentStatusView(transaction));
+  if (transaction.status === 'failed') return res.json(paymentStatusView(transaction));
+  if (transaction.status !== 'pending' || transaction.gatewayOrderId !== req.body.razorpay_order_id) {
+    return res.status(409).json({ message: 'Payment attempt is no longer pending' });
   }
-  res.json({ message: 'Payment attempt recorded' });
+  let payment;
+  try {
+    payment = await getRazorpayPayment(req.body.razorpay_payment_id);
+  } catch (error) {
+    console.error('Razorpay payment failure lookup failed:', error.message);
+    return res.status(502).json({ message: 'Could not confirm the Razorpay payment status' });
+  }
+  if (!razorpayPaymentMatchesOrder(transaction, payment)) {
+    return res.status(400).json({ message: 'Razorpay payment does not match the recorded order' });
+  }
+  if (payment.status === 'captured') {
+    const paidTransaction = await markPaymentPaid(transaction, payment);
+    if (!paidTransaction) return res.status(409).json({ message: 'Payment could not be finalized for this order' });
+    return res.json(paymentStatusView(paidTransaction));
+  }
+  if (payment.status !== 'failed') return res.status(409).json({ message: 'Razorpay has not confirmed that this payment failed' });
+  await failPayment(transaction, payment.error_description || 'Razorpay payment failed');
+  const failedPayment = await get('payments', transaction.id);
+  res.json(paymentStatusView(failedPayment));
+});
+router.get('/payments/:transactionId/status', requireAuth, allow('buyer'), async (req, res) => {
+  const payment = await get('payments', req.params.transactionId);
+  if (!payment || payment.buyer !== req.user.id) return res.status(404).json({ message: 'Payment attempt not found' });
+  res.json(paymentStatusView(payment));
 });
 router.post('/payments/upi/orders', requireAuth, allow('buyer'), async (req, res) => {
   let order;
@@ -1739,6 +1974,7 @@ router.post('/payments/upi/orders', requireAuth, allow('buyer'), async (req, res
   } else if (req.body.listingId) {
     const listing = await get('listings', req.body.listingId);
     if (!listing || listing.saleMode !== 'sale') return res.status(400).json({ message: 'This fish is not available for direct purchase' });
+    if (listing.demo) return res.status(409).json({ message: 'Practice listings cannot be purchased' });
     const existing = (await list('orders')).find(item => item.listing === listing.id
       && item.purchaseType === 'buyout' && item.paymentStatus === 'pending');
     if (existing && existing.buyer !== req.user.id) {
@@ -1749,6 +1985,7 @@ router.post('/payments/upi/orders', requireAuth, allow('buyer'), async (req, res
   } else {
     return res.status(400).json({ message: 'Provide a listingId, auctionId, or orderId' });
   }
+  if (await isPracticeOrder(order)) return res.status(409).json({ message: 'Practice listings cannot be purchased' });
 
   if (typeof req.body.address === 'string' && req.body.address.trim()) {
     await update('orders', order.id, { address: req.body.address.trim().slice(0, 500) });
@@ -2034,6 +2271,7 @@ router.patch('/orders/:id/delivery-schedule', requireAuth, allow('fisherman'), a
 router.patch('/orders/:id/status', requireAuth, allow('fisherman', 'admin'), async (req, res) => {
   const order = await get('orders', req.params.id);
   if (!order || (req.user.role === 'fisherman' && order.fisherman !== req.user.id)) return res.status(404).json({ message: 'Order not found' });
+  if (order.orderStatus === 'refund-pending') return res.status(409).json({ message: 'Order updates are paused while its refund is being reconciled' });
   if (typeof req.body.status !== 'string' || !req.body.status) return res.status(400).json({ message: 'Choose an order status' });
   const changes = { orderStatus: req.body.status };
   if (req.user.role === 'fisherman') {
@@ -2055,7 +2293,10 @@ router.patch('/orders/:id/status', requireAuth, allow('fisherman', 'admin'), asy
     if (req.body.status === 'completed') changes.completedAt = new Date().toISOString();
     if (req.body.status === 'cancelled') changes.cancellationActor = 'fisherman';
   }
-  const updatedOrder = await update('orders', order.id, changes);
+  const updateResult = await updateOrderUnlessRefundPending(order.id, changes);
+  if (updateResult.status === 'refund_pending') return res.status(409).json({ message: 'Order updates are paused while its refund is being reconciled' });
+  if (updateResult.status === 'not_found') return res.status(404).json({ message: 'Order not found' });
+  const updatedOrder = updateResult.order;
   if (order.fisherman) await refreshFishermanReputation(order.fisherman);
   if (req.user.role === 'fisherman') {
     const listing = await get('listings', order.listing);

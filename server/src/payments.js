@@ -1,7 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import Razorpay from 'razorpay';
 
-const apiBase = 'https://api.razorpay.com/v1';
 export const UPI_RECIPIENT_ID = 'itssupriyak1@okaxis';
+
+let razorpayClient;
 
 export function createUpiPaymentUri({ amount, orderNumber, transactionReference }) {
   const numericAmount = Number(amount);
@@ -20,49 +22,72 @@ export function createUpiPaymentUri({ amount, orderNumber, transactionReference 
   return `upi://pay?${parameters.toString()}`;
 }
 
-export function razorpayConfigured() {
-  return Boolean(process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') && process.env.RAZORPAY_KEY_SECRET);
+export function razorpayMode(env = process.env) {
+  return env.RAZORPAY_KEY_ID?.startsWith('rzp_live_') ? 'live' : 'test';
 }
 
-async function razorpayRequest(path, options = {}) {
-  const credentials = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');
-  const response = await fetch(`${apiBase}${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Basic ${credentials}`,
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers
-    }
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(data.error?.description || 'Razorpay request failed');
-    error.status = response.status;
-    throw error;
+export function razorpayConfigured(env = process.env) {
+  const keyId = String(env.RAZORPAY_KEY_ID || '');
+  const expectedPrefix = env.NODE_ENV === 'production' ? 'rzp_live_' : 'rzp_test_';
+  return keyId.startsWith(expectedPrefix)
+    && Boolean(String(env.RAZORPAY_KEY_SECRET || '').trim())
+    && !/replace-with|your_|placeholder/i.test(env.RAZORPAY_KEY_SECRET || '');
+}
+
+function getRazorpayClient() {
+  if (!razorpayConfigured()) throw new Error('Razorpay credentials are not configured for this environment');
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!razorpayClient || razorpayClient.key_id !== keyId || razorpayClient.key_secret !== keySecret) {
+    razorpayClient = new Razorpay({ key_id: keyId, key_secret: keySecret });
   }
-  return data;
+  return razorpayClient;
+}
+
+async function callRazorpay(operation) {
+  try {
+    return await operation(getRazorpayClient());
+  } catch (error) {
+    const sdkNetworkError = error instanceof TypeError && /Cannot read properties of undefined/.test(error.message);
+    const message = error?.error?.description
+      || (sdkNetworkError ? 'Razorpay request failed because the gateway could not be reached' : error?.message)
+      || 'Razorpay request failed';
+    const normalized = new Error(message);
+    normalized.status = Number(error?.statusCode) || undefined;
+    throw normalized;
+  }
 }
 
 export function createRazorpayOrder({ amount, receipt, notes }) {
-  return razorpayRequest('/orders', {
-    method: 'POST',
-    body: JSON.stringify({ amount, currency: 'INR', receipt, notes })
-  });
+  return callRazorpay(client => client.orders.create({ amount, currency: 'INR', receipt, notes }));
 }
 
 export function getRazorpayPayment(paymentId) {
-  return razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
+  return callRazorpay(client => client.payments.fetch(paymentId));
+}
+
+export function getRazorpayOrderPayments(orderId) {
+  return callRazorpay(client => client.orders.fetchPayments(orderId));
 }
 
 export function captureRazorpayPayment(paymentId, amount) {
-  return razorpayRequest(`/payments/${encodeURIComponent(paymentId)}/capture`, {
-    method: 'POST',
-    body: JSON.stringify({ amount, currency: 'INR' })
-  });
+  return callRazorpay(client => client.payments.capture(paymentId, amount, 'INR'));
+}
+
+export function createRazorpayRefund(paymentId, { amount, notes }) {
+  return callRazorpay(client => client.payments.refund(paymentId, { amount, notes }));
+}
+
+export function getRazorpayRefund(paymentId, refundId) {
+  return callRazorpay(client => client.payments.fetchRefund(paymentId, refundId));
+}
+
+export function getRazorpayPaymentRefunds(paymentId) {
+  return callRazorpay(client => client.payments.fetchMultipleRefund(paymentId, { count: 100 }));
 }
 
 export function verifyRazorpaySignature(orderId, paymentId, signature) {
-  if (!/^[a-f\d]{64}$/i.test(signature || '')) return false;
+  if (!process.env.RAZORPAY_KEY_SECRET || !/^[a-f\d]{64}$/i.test(signature || '')) return false;
   const expected = createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
     .update(`${orderId}|${paymentId}`)
     .digest();
@@ -71,7 +96,8 @@ export function verifyRazorpaySignature(orderId, paymentId, signature) {
 }
 
 export function verifyRazorpayWebhookSignature(body, signature) {
-  if (!Buffer.isBuffer(body) || !/^[a-f\d]{64}$/i.test(signature || '')) return false;
+  if (!Buffer.isBuffer(body) || !process.env.RAZORPAY_WEBHOOK_SECRET
+    || !/^[a-f\d]{64}$/i.test(signature || '')) return false;
   const expected = createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest();
   const received = Buffer.from(signature, 'hex');
   return received.length === expected.length && timingSafeEqual(received, expected);

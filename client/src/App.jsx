@@ -7,6 +7,18 @@ import UserApp from './user/UserApp.jsx';
 import AdminDashboard from './admin/AdminDashboard.jsx';
 import FishermanDashboard from './fisherman/FishermanDashboard.jsx';
 
+function internalReturnPath(from) {
+  const requestedPath = typeof from === 'string'
+    ? from
+    : from && typeof from.pathname === 'string'
+      ? `${from.pathname}${from.search || ''}${from.hash || ''}`
+      : '';
+  if (!requestedPath.startsWith('/') || requestedPath.startsWith('//')) return null;
+  const destination = new URL(requestedPath, window.location.origin);
+  if (destination.origin !== window.location.origin || ['/login', '/register'].includes(destination.pathname)) return null;
+  return `${destination.pathname}${destination.search}${destination.hash}`;
+}
+
 export default function App() {
   const [user, setUser] = useState(() => localStorage.getItem('tide_token')
     ? JSON.parse(localStorage.getItem('tide_user') || 'null')
@@ -43,7 +55,7 @@ export default function App() {
     localStorage.setItem('tide_token', result.token);
     localStorage.setItem('tide_user', JSON.stringify(result.user));
     setUser(result.user);
-    navigate('/dashboard', { replace: true });
+    navigate(internalReturnPath(location.state?.from) || '/dashboard', { replace: true });
   };
   useEffect(() => {
     const token = localStorage.getItem('tide_token');
@@ -73,8 +85,12 @@ export default function App() {
     setUser(null);
     navigate('/login', { replace: true });
   };
-  const openAuth = mode => navigate(mode === 'register' ? '/register' : '/login');
+  const openAuth = (mode, from) => navigate(
+    mode === 'register' ? '/register' : '/login',
+    from ? { state: { from } } : undefined
+  );
   const homeForUser = user?.role === 'admin' ? '/admin' : '/dashboard';
+  const authReturnPath = internalReturnPath(location.state?.from);
   const routeView = view => <RouteGuard user={user} loading={sessionLoading}>
     {user?.role === 'buyer'
       ? <UserApp user={user} onAuth={openAuth} view={view} />
@@ -106,8 +122,8 @@ export default function App() {
     </header>
     <Routes>
       <Route path="/" element={user ? <Navigate to={homeForUser} replace /> : <UserApp user={null} onAuth={openAuth} view="home" />} />
-      <Route path="/login" element={user ? <Navigate to={homeForUser} replace /> : <UserApp user={null} onAuth={openAuth} view="home" />} />
-      <Route path="/register" element={user ? <Navigate to={homeForUser} replace /> : <UserApp user={null} onAuth={openAuth} view="home" />} />
+      <Route path="/login" element={user ? <Navigate to={authReturnPath || homeForUser} replace /> : <UserApp user={null} onAuth={openAuth} view="home" />} />
+      <Route path="/register" element={user ? <Navigate to={authReturnPath || homeForUser} replace /> : <UserApp user={null} onAuth={openAuth} view="home" />} />
       <Route path="/dashboard" element={routeView(user?.role === 'fisherman' ? 'inventory' : user?.role === 'admin' ? 'fishermen' : 'dashboard')} />
       <Route path="/auctions" element={guestOrBuyerRoute('market')} />
       <Route path="/auctions/:id" element={guestOrBuyerRoute('market')} />
@@ -116,7 +132,7 @@ export default function App() {
       <Route path="/transactions" element={user?.role === 'fisherman' ? fishermanRoute('transactions') : user?.role === 'admin' ? adminRoute('transactions') : buyerRoute('transactions')} />
       <Route path="/prices" element={user?.role === 'admin' ? adminRoute('trust') : user?.role === 'fisherman' ? fishermanRoute('inventory') : buyerRoute('prices')} />
       <Route path="/demand" element={user?.role === 'admin' ? adminRoute('demand') : user?.role === 'fisherman' ? fishermanRoute('demand') : buyerRoute('demand')} />
-      <Route path="/notifications" element={buyerRoute('notifications')} />
+      <Route path="/notifications" element={user?.role === 'fisherman' ? fishermanRoute('notifications') : buyerRoute('notifications')} />
       <Route path="/my-auctions" element={fishermanRoute('inventory')} />
       <Route path="/create-auction" element={fishermanRoute('create-auction')} />
       <Route path="/create-listing" element={fishermanRoute('create-listing')} />
@@ -133,6 +149,7 @@ export default function App() {
       <Route path="/admin/requests" element={adminRoute('requests')} />
       <Route path="/admin/bids" element={adminRoute('bids')} />
       <Route path="/admin/transactions" element={adminRoute('transactions')} />
+      <Route path="/admin/revenue" element={adminRoute('revenue')} />
       <Route path="/admin/trust" element={adminRoute('trust')} />
       <Route path="/admin/demand" element={adminRoute('demand')} />
       <Route path="/admin/auctions" element={adminRoute('auctions')} />
@@ -152,7 +169,7 @@ export default function App() {
         <small>© {new Date().getFullYear()} TideMarket · Seafood commerce for coastal communities</small>
       </div>
     </footer>
-    {authMode && <AuthModal mode={authMode} onClose={() => navigate(user ? homeForUser : '/')} onSwitch={() => openAuth(authMode === 'login' ? 'register' : 'login')} onSubmit={auth} onAuthenticated={completeAuthentication} />}
+    {authMode && <AuthModal mode={authMode} onClose={() => navigate(user ? homeForUser : '/')} onSwitch={() => openAuth(authMode === 'login' ? 'register' : 'login', location.state?.from)} onSubmit={auth} onAuthenticated={completeAuthentication} />}
   </>;
 }
 
@@ -537,7 +554,7 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
         }}>Go to login</button>
       </> : pending ? <>
         <h2 id="auth-modal-title">Verify your email.</h2>
-        <p>Enter the 6-digit code sent to {pending.email.replace(/(^.).*(@.*$)/, '$1•••$2')}.</p>
+        <p>Enter the 6-digit code sent to {pending.email.replace(/(^.).*(@.*$)/, '$1•••$2')}. Check your inbox and spam folder.</p>
         <form onSubmit={verifyOtp} autoComplete="one-time-code">
           <input name="otp" aria-label="Six-digit registration code" data-dialog-autofocus="true" inputMode="numeric" pattern="[0-9]*" maxLength={6} placeholder="6-digit code" value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} required />
           {error && <p className="form-error">{error}</p>}

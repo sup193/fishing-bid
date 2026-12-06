@@ -287,7 +287,7 @@ test('parallel request retries remain idempotent and final-window API bids exten
   assert.equal(Date.parse(extended.data.auction.endTime), Date.parse(before.data.auction.endTime) + 30_000);
 });
 
-test('settlement selects one winner and payment failure does not mark its order paid', async () => {
+test('settlement selects one winner and leaves its order unpaid without a verified payment', async () => {
   const buyerOne = await tokenFor(1);
   const settled = await api('/auctions/auction-settled');
   assert.equal(settled.response.status, 200);
@@ -319,24 +319,11 @@ test('settlement selects one winner and payment failure does not mark its order 
   await api('/auctions/auction-invalid-quantity');
   assert.equal((await api('/buyer/history', { token: buyerOne })).data.orders.some(item => item.id === 'auction_auction-invalid-quantity'), false);
 
-  const unauthorizedFailure = await api('/payments/razorpay/failure', {
-    token: await tokenFor(2),
-    method: 'POST',
-    body: { transactionId: 'settlement-payment', reason: 'test ownership' }
-  });
-  assert.equal(unauthorizedFailure.response.status, 404);
-
-  const paymentFailure = await api('/payments/razorpay/failure', {
-    token: buyerOne,
-    method: 'POST',
-    body: { transactionId: 'settlement-payment', reason: 'isolated test failure' }
-  });
-  assert.equal(paymentFailure.response.status, 200);
   const historyAfterFailure = await api('/buyer/history', { token: buyerOne });
-  const failedOrder = historyAfterFailure.data.orders.find(item => item.id === 'auction_auction-settled');
-  assert.equal(failedOrder.paymentStatus, 'failed');
-  assert.equal(failedOrder.orderStatus, 'payment-failed');
-  assert.notEqual(failedOrder.paymentStatus, 'paid');
+  const unpaidOrder = historyAfterFailure.data.orders.find(item => item.id === 'auction_auction-settled');
+  assert.equal(unpaidOrder.paymentStatus, 'pending');
+  assert.equal(unpaidOrder.orderStatus, 'awaiting-checkout');
+  assert.notEqual(unpaidOrder.paymentStatus, 'paid');
 });
 
 test('automatic bidding can be capped by a buyer-private total budget', async () => {

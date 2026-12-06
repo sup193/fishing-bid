@@ -7,7 +7,8 @@ const paymentStatusLabels = {
   pending_verification: 'Pending verification',
   paid: 'Paid',
   rejected: 'Rejected',
-  failed: 'Failed'
+  failed: 'Failed',
+  refunded: 'Refunded'
 };
 
 function paymentMethodLabel(transaction) {
@@ -27,6 +28,7 @@ export default function TransactionHistory({ title = 'Transaction history', admi
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [reviewingId, setReviewingId] = useState('');
+  const [downloadingId, setDownloadingId] = useState('');
 
   const load = useCallback(async () => {
     setError('');
@@ -66,6 +68,26 @@ export default function TransactionHistory({ title = 'Transaction history', admi
       setError(err.message);
     } finally {
       setReviewingId('');
+    }
+  };
+
+  const downloadReceipt = async transaction => {
+    setError('');
+    setDownloadingId(transaction.id);
+    try {
+      const blob = await api.downloadInvoice(transaction.order);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `TideMarket-Receipt-${String(transaction.orderNumber || transaction.order).replace(/[^a-z\d_-]/gi, '_')}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDownloadingId('');
     }
   };
 
@@ -114,6 +136,10 @@ export default function TransactionHistory({ title = 'Transaction history', admi
         <div className="transaction-amount">
           <strong>₹{Number(transaction.amount || 0).toFixed(2)}</strong>
           <span className={`transaction-status transaction-${transaction.status}`}>{status}</span>
+          {!transaction.demo && ['paid', 'refunded'].includes(transaction.status) && transaction.order
+            && <button className="button small secondary" type="button" onClick={() => downloadReceipt(transaction)} disabled={Boolean(downloadingId)}>
+              {downloadingId === transaction.id ? 'Preparing…' : 'Download receipt'}
+            </button>}
         </div>
       </article>;
     })}

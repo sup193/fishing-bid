@@ -84,13 +84,31 @@ export const api = {
   disableAutomaticBidding: id => request(`/auctions/${id}/automatic-bidding`, { method: 'DELETE' }),
   notifications: () => request('/notifications'),
   markNotificationRead: id => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  downloadInvoice: async orderId => {
+    const token = localStorage.getItem('tide_token');
+    const response = await fetch(`${API}/orders/${encodeURIComponent(orderId)}/invoice`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.message || 'Could not download the receipt');
+    }
+    return response.blob();
+  },
   createPayment: body => request('/payments/upi/orders', { method: 'POST', body: JSON.stringify(body) }),
+  createRazorpayPayment: body => request('/payments/razorpay/orders', { method: 'POST', body: JSON.stringify(body) }),
+  verifyRazorpayPayment: body => request('/payments/razorpay/verify', { method: 'POST', body: JSON.stringify(body) }),
+  failRazorpayPayment: body => request('/payments/razorpay/failure', { method: 'POST', body: JSON.stringify(body) }),
+  razorpayPaymentStatus: transactionId => request(`/payments/${encodeURIComponent(transactionId)}/status`),
   submitUpiReference: body => request('/payments/upi/submit-reference', { method: 'POST', body: JSON.stringify(body) }),
   upiPaymentStatus: transactionId => request(`/payments/upi/${encodeURIComponent(transactionId)}/status`),
   adminPendingPayments: () => request('/admin/payments/pending'),
   verifyUpiPayment: id => request(`/admin/payments/${encodeURIComponent(id)}/verify`, { method: 'PATCH' }),
   rejectUpiPayment: (id, reason) => request(`/admin/payments/${encodeURIComponent(id)}/reject`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
   adminOverview: () => request('/admin/overview'),
+  adminRevenue: () => request('/admin/revenue'),
+  createAdminRefund: (paymentId, body) => request(`/admin/refunds/${encodeURIComponent(paymentId)}`, { method: 'POST', body: JSON.stringify(body) }),
+  reconcileAdminRefund: paymentId => request(`/admin/refunds/${encodeURIComponent(paymentId)}/reconcile`, { method: 'POST' }),
   adminListings: () => request('/admin/listings'),
   removeAdminListing: id => request(`/admin/listings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   adminUsers: () => request('/admin/users'),

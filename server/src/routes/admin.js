@@ -1,11 +1,13 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
-import { get, insert, list, update, transact, where, sortNewest, sanitizeUser, makeId, reviewFishermanRegistration, reviewUpiPayment } from '../db.js';
+import { beginFullRefund, finalizeFullRefund, get, insert, list, update, transact, where, sortNewest, sanitizeUser, makeId, reviewFishermanRegistration, reviewUpiPayment } from '../db.js';
 import { allow, requireAuth } from '../auth.js';
 import { getFishermanReputation, listFishermanReputations, refreshFishermanReputation } from '../reputation.js';
 import { evaluatePriceModels, MIN_VERIFIED_SALES_FOR_MODEL, verifiedSaleObservations } from '../pricePrediction.js';
 import { buildDemandInsights, DEMAND_CATEGORIES, evaluateDemandForecast, fishCategory } from '../demandForecast.js';
 import { buildAuctionAnalytics } from '../auctionInsights.js';
+import { createRazorpayRefund, getRazorpayPaymentRefunds, getRazorpayRefund, razorpayConfigured } from '../payments.js';
+import { notifyPaymentStatus } from '../paymentNotifications.js';
 const router = express.Router();
 router.use(requireAuth, allow('admin'));
 router.get('/registration-requests', async (req, res) => res.json(sortNewest(
@@ -72,6 +74,7 @@ router.patch('/payments/:id/verify', async (req, res) => {
   if (result.status === 'already_reviewed') return res.status(409).json({ message: 'This payment has already been reviewed' });
   if (result.status !== 'verified') return res.status(409).json({ message: 'Payment or order details are no longer eligible for verification' });
   if (result.fishermanId) await refreshFishermanReputation(result.fishermanId);
+  await notifyPaymentStatus(result.payment, 'paid', result.order);
   res.json({ message: `Payment verified. Order ${result.order.orderNumber} is being processed.`, payment: result.payment });
 });
 router.patch('/payments/:id/reject', async (req, res) => {
@@ -86,7 +89,215 @@ router.patch('/payments/:id/reject', async (req, res) => {
   if (result.status === 'not_found') return res.status(404).json({ message: 'Pending UPI payment not found' });
   if (result.status === 'already_reviewed') return res.status(409).json({ message: 'This payment has already been reviewed' });
   if (result.status !== 'rejected') return res.status(409).json({ message: 'Payment or order details are no longer eligible for rejection' });
+  await notifyPaymentStatus(result.payment, 'rejected', result.order);
   res.json({ message: `Payment reference rejected for order ${result.order.orderNumber}.`, payment: result.payment });
+});
+router.get('/revenue', async (req, res) => {
+  const [payments, orders, refunds, users, listings] = await Promise.all(
+    ['payments', 'orders', 'refunds', 'users', 'listings'].map(list)
+  );
+  const orderById = new Map(orders.map(order => [order.id, order]));
+  const userById = new Map(users.map(user => [user.id, sanitizeUser(user)]));
+  const listingById = new Map(listings.map(listing => [listing.id, listing]));
+  const refundByPayment = new Map(refunds.map(refund => [refund.payment, refund]));
+  const verifiedPayments = payments.filter(payment => {
+    const order = orderById.get(payment.order);
+    return ['paid', 'refunded'].includes(payment.status)
+      && ['upi', 'razorpay'].includes(payment.gateway)
+      && !payment.demo && !order?.demo
+      && ['paid', 'refunded'].includes(order?.paymentStatus)
+      && Number(payment.amount) === Number(order?.amount);
+  });
+  const grossPaid = verifiedPayments.reduce((total, payment) => total + Number(payment.amount || 0), 0);
+  const refunded = refunds.filter(refund => refund.status === 'refunded' && !refund.demo)
+    .reduce((total, refund) => total + Number(refund.amount || 0), 0);
+  const summary = {
+    grossPaid: Number(grossPaid.toFixed(2)),
+    refunded: Number(refunded.toFixed(2)),
+    netRevenue: Number((grossPaid - refunded).toFixed(2)),
+    paidTransactionCount: verifiedPayments.length,
+    refundedTransactionCount: verifiedPayments.filter(payment => payment.status === 'refunded').length
+  };
+  const gatewayTotals = new Map();
+  const monthlyTotals = new Map();
+  for (const payment of verifiedPayments) {
+    const amount = Number(payment.amount || 0);
+    const gateway = payment.gateway;
+    const totals = gatewayTotals.get(gateway) || { gateway, grossPaid: 0, refunded: 0, transactions: 0 };
+    totals.grossPaid += amount;
+    totals.transactions += 1;
+    if (payment.status === 'refunded') totals.refunded += amount;
+    gatewayTotals.set(gateway, totals);
+    const date = Date.parse(payment.paidAt || payment.verifiedAt || payment.createdAt || '');
+    if (Number.isFinite(date)) {
+      const month = new Date(date).toISOString().slice(0, 7);
+      const monthly = monthlyTotals.get(month) || { month, grossPaid: 0, refunded: 0 };
+      monthly.grossPaid += amount;
+      if (payment.status === 'refunded') monthly.refunded += amount;
+      monthlyTotals.set(month, monthly);
+    }
+  }
+  const byGateway = [...gatewayTotals.values()].map(item => ({
+    ...item,
+    netRevenue: Number((item.grossPaid - item.refunded).toFixed(2))
+  }));
+  const monthly = [...monthlyTotals.values()].sort((left, right) => left.month.localeCompare(right.month)).slice(-6)
+    .map(item => ({
+      ...item,
+      netRevenue: Number((item.grossPaid - item.refunded).toFixed(2))
+    }));
+  const refundCases = verifiedPayments.map(payment => {
+    const order = orderById.get(payment.order);
+    const refund = refundByPayment.get(payment.id) || null;
+    const listing = listingById.get(order?.listing);
+    return {
+      paymentId: payment.id,
+      orderId: order.id,
+      orderNumber: order.orderNumber || order.id,
+      buyer: userById.get(order.buyer),
+      fisherman: userById.get(order.fisherman),
+      fishType: listing?.fishType || 'Fish order',
+      amount: Number(payment.amount),
+      gateway: payment.gateway,
+      paymentStatus: payment.status,
+      orderStatus: order.orderStatus,
+      refund,
+      canRefund: payment.status === 'paid' && !refund
+        && !['delivered', 'completed', 'refund-pending'].includes(order.orderStatus)
+    };
+  }).sort((left, right) => Date.parse(right.refund?.createdAt || 0) - Date.parse(left.refund?.createdAt || 0));
+  res.json({ summary, byGateway, monthly, refunds: refundCases });
+});
+router.post('/refunds/:paymentId', async (req, res) => {
+  const payment = await get('payments', req.params.paymentId);
+  if (!payment || !['upi', 'razorpay'].includes(payment.gateway)) {
+    return res.status(404).json({ message: 'Eligible payment not found' });
+  }
+  if (typeof req.body?.reason === 'string' && req.body.reason.trim().length > 300) {
+    return res.status(400).json({ message: 'Reason must be 300 characters or fewer' });
+  }
+  const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim().toUpperCase() : '';
+  if (payment.gateway === 'upi' && !/^[A-Z\d]{6,40}$/.test(reference)) {
+    return res.status(400).json({ message: 'Enter the completed UPI refund reference (6–40 letters or numbers)' });
+  }
+  if (payment.gateway === 'razorpay' && !razorpayConfigured()) {
+    return res.status(503).json({ message: 'Razorpay credentials are not configured for this environment' });
+  }
+  if (payment.gateway === 'razorpay' && !payment.gatewayPaymentId) {
+    return res.status(409).json({ message: 'This payment has no verified Razorpay payment ID' });
+  }
+  const refundId = `refund_${payment.id}`;
+  const attempt = await beginFullRefund({
+    refundId,
+    paymentId: payment.id,
+    adminId: req.user.id,
+    reason: typeof req.body?.reason === 'string' ? req.body.reason.trim() : '',
+    reference,
+    now: new Date().toISOString()
+  });
+  if (attempt.status === 'ineligible') return res.status(409).json({ message: 'Only verified paid orders not yet delivered or completed can be refunded' });
+  if (attempt.status === 'invalid_amount') return res.status(409).json({ message: 'The payment amount is not eligible for a full refund' });
+  if (attempt.status === 'invalid_reference') return res.status(400).json({ message: 'A valid UPI refund reference is required' });
+  if (attempt.status === 'duplicate_reference') return res.status(409).json({ message: 'This UPI refund reference has already been recorded' });
+  if (attempt.status === 'already_exists') return res.status(409).json({ message: `A refund already exists with status ${attempt.refund.status}` });
+  if (attempt.status !== 'created') return res.status(409).json({ message: 'The refund could not be started' });
+
+  if (payment.gateway === 'upi') {
+    const result = await finalizeFullRefund({
+      refundId,
+      providerStatus: 'processed',
+      reference,
+      now: new Date().toISOString()
+    });
+    if (result.status !== 'refunded') return res.status(409).json({ message: 'The manual refund could not be finalized' });
+    await notifyPaymentStatus(result.payment, 'refunded', result.order);
+    return res.json({ message: 'UPI refund recorded as completed.', refund: result.refund });
+  }
+
+  try {
+    const providerRefund = await createRazorpayRefund(payment.gatewayPaymentId, {
+      amount: Math.round(Number(payment.amount) * 100),
+      notes: { tidemarket_order_id: payment.order, tidemarket_refund_id: refundId }
+    });
+    if (providerRefund.payment_id !== payment.gatewayPaymentId
+      || Number(providerRefund.amount) !== Math.round(Number(payment.amount) * 100)
+      || providerRefund.currency !== 'INR') {
+      await update('refunds', refundId, {
+        gatewayRefundId: providerRefund.id || null,
+        gatewayError: 'Provider refund details did not match the application payment'
+      });
+      return res.status(502).json({ message: 'Razorpay returned mismatching refund details; reconcile this refund before taking further action' });
+    }
+    if (!['processed', 'pending', 'failed'].includes(providerRefund.status)) {
+      await update('refunds', refundId, {
+        gatewayRefundId: providerRefund.id || null,
+        gatewayError: `Unexpected Razorpay refund status: ${String(providerRefund.status || 'unknown').slice(0, 80)}`
+      });
+      return res.status(502).json({ message: 'Razorpay returned an unknown refund status; reconcile this refund before taking further action' });
+    }
+    const result = await finalizeFullRefund({
+      refundId,
+      providerStatus: providerRefund.status,
+      gatewayRefundId: providerRefund.id,
+      now: new Date().toISOString()
+    });
+    if (result.status === 'refunded') await notifyPaymentStatus(result.payment, 'refunded', result.order);
+    if (result.status === 'pending') await notifyPaymentStatus(payment, 'refund_pending', await get('orders', payment.order));
+    if (result.status === 'failed') {
+      await notifyPaymentStatus(payment, 'refund_failed', await get('orders', payment.order));
+      return res.status(502).json({ message: 'Razorpay could not complete this refund', refund: result.refund });
+    }
+    return res.status(result.status === 'pending' ? 202 : 200).json({ message: result.status === 'pending' ? 'Razorpay refund is processing.' : 'Razorpay refund completed.', refund: result.refund });
+  } catch (error) {
+    console.error(`Razorpay refund request failed for ${refundId}:`, error.message);
+    await update('refunds', refundId, { gatewayError: String(error.message || 'Gateway request failed').slice(0, 200) });
+    await notifyPaymentStatus(payment, 'refund_pending', await get('orders', attempt.refund.order));
+    return res.status(502).json({
+      message: 'Razorpay refund status could not be confirmed. Reconcile this refund before taking further action.',
+      refundId
+    });
+  }
+});
+router.post('/refunds/:paymentId/reconcile', async (req, res) => {
+  const payment = await get('payments', req.params.paymentId);
+  const refund = (await list('refunds')).find(item => item.payment === req.params.paymentId);
+  if (!payment || payment.gateway !== 'razorpay' || !refund || !['processing', 'pending'].includes(refund.status)) {
+    return res.status(404).json({ message: 'Unresolved Razorpay refund not found' });
+  }
+  let providerRefund;
+  try {
+    if (refund.gatewayRefundId) {
+      providerRefund = await getRazorpayRefund(payment.gatewayPaymentId, refund.gatewayRefundId);
+    } else {
+      const result = await getRazorpayPaymentRefunds(payment.gatewayPaymentId);
+      const matches = (result.items || []).filter(item =>
+        item.payment_id === payment.gatewayPaymentId
+        && Number(item.amount) === Math.round(Number(refund.amount) * 100)
+        && item.notes?.tidemarket_order_id === refund.order);
+      if (matches.length !== 1) {
+        return res.status(409).json({ message: matches.length ? 'Multiple matching Razorpay refunds require manual review' : 'No matching Razorpay refund was found; do not retry it automatically' });
+      }
+      [providerRefund] = matches;
+    }
+  } catch (error) {
+    console.error(`Razorpay refund reconciliation failed for ${refund.id}:`, error.message);
+    return res.status(502).json({ message: 'Could not reconcile this refund with Razorpay' });
+  }
+  if (providerRefund.payment_id !== payment.gatewayPaymentId
+    || Number(providerRefund.amount) !== Math.round(Number(refund.amount) * 100)
+    || !['processed', 'pending', 'failed'].includes(providerRefund.status)) {
+    return res.status(409).json({ message: 'Razorpay refund details do not match this full refund' });
+  }
+  const result = await finalizeFullRefund({
+    refundId: refund.id,
+    providerStatus: providerRefund.status,
+    gatewayRefundId: providerRefund.id,
+    now: new Date().toISOString()
+  });
+  if (result.status === 'refunded') await notifyPaymentStatus(result.payment, 'refunded', result.order);
+  if (result.status === 'failed') await notifyPaymentStatus(payment, 'refund_failed', await get('orders', refund.order));
+  if (result.status === 'pending') await notifyPaymentStatus(payment, 'refund_pending', await get('orders', refund.order));
+  return res.status(result.status === 'pending' ? 202 : 200).json({ refund: result.refund });
 });
 router.post('/fishermen', async (req, res) => {
   try {

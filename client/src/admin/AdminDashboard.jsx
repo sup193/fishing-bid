@@ -7,6 +7,7 @@ import TransactionHistory from '../TransactionHistory.jsx';
 import AdminTrustPricing from './AdminTrustPricing.jsx';
 import DemandForecastPanel from '../DemandForecastPanel.jsx';
 import AuctionAnalytics from '../AuctionAnalytics.jsx';
+import AdminRevenue from './AdminRevenue.jsx';
 import useDialogAccessibility from '../useDialogAccessibility.js';
 
 export default function AdminDashboard({ initialView = 'fishermen' }) {
@@ -168,6 +169,7 @@ export default function AdminDashboard({ initialView = 'fishermen' }) {
       <NavLink aria-current={view === 'requests' ? 'page' : undefined} className={view === 'requests' ? 'active' : ''} to="/admin/requests"><ClipboardList size={18} /> Fisherman approvals <b>{requests.length}</b></NavLink>
       <NavLink aria-current={view === 'bids' ? 'page' : undefined} className={view === 'bids' ? 'active' : ''} to="/admin/bids"><Gavel size={18} /> Bid review</NavLink>
       <NavLink aria-current={view === 'transactions' ? 'page' : undefined} className={view === 'transactions' ? 'active' : ''} to="/admin/transactions"><CircleDollarSign size={18} /> Transactions</NavLink>
+      <NavLink aria-current={view === 'revenue' ? 'page' : undefined} className={view === 'revenue' ? 'active' : ''} to="/admin/revenue"><CircleDollarSign size={18} /> Revenue &amp; refunds</NavLink>
       <NavLink aria-current={view === 'trust' ? 'page' : undefined} className={view === 'trust' ? 'active' : ''} to="/admin/trust"><BadgeCheck size={18} /> Trust &amp; prices</NavLink>
       <NavLink aria-current={view === 'demand' ? 'page' : undefined} className={view === 'demand' ? 'active' : ''} to="/admin/demand"><Activity size={18} /> Demand analytics</NavLink>
       <NavLink aria-current={view === 'auctions' ? 'page' : undefined} className={view === 'auctions' ? 'active' : ''} to="/admin/auctions"><Gavel size={18} /> Auction analytics</NavLink>
@@ -210,7 +212,7 @@ export default function AdminDashboard({ initialView = 'fishermen' }) {
         </div>
       </div>)}
       {!requests.length && <p className="empty">No fisherman registrations awaiting approval.</p>}
-    </section> : view === 'bids' ? <BidMonitoring title="Marketplace bid history & review" /> : view === 'transactions' ? <TransactionHistory title="All payment transactions" admin /> : view === 'demand' ? <DemandForecastPanel role="admin" /> : view === 'auctions' ? <AuctionAnalytics /> : <AdminTrustPricing />}
+    </section> : view === 'bids' ? <BidMonitoring title="Marketplace bid history & review" /> : view === 'transactions' ? <TransactionHistory title="All payment transactions" admin /> : view === 'revenue' ? <AdminRevenue /> : view === 'demand' ? <DemandForecastPanel role="admin" /> : view === 'auctions' ? <AuctionAnalytics /> : <AdminTrustPricing />}
     {showForm && <FishermanForm onClose={() => setShowForm(false)} onCreated={name => { setShowForm(false); setMessage(`${name} can now sign in as a fisherman.`); load(); }} />}
   </main>;
 }

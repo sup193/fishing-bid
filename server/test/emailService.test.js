@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { sendOtpEmail, setEmailSenderForTests, setSmtpFallbackSenderForTests } from '../src/emailService.js';
+import { sendOtpEmail, setEmailSenderForTests, setSmtpSenderForTests } from '../src/emailService.js';
 
 process.env.EMAIL_FROM = 'Fishing Bid <amorelicious1@gmail.com>';
 delete process.env.RESEND_API_KEY;
@@ -9,7 +9,7 @@ const sentMessages = [];
 
 after(() => {
   setEmailSenderForTests(null);
-  setSmtpFallbackSenderForTests(null);
+  setSmtpSenderForTests(null);
 });
 
 test('registration and password-reset OTPs use the branded Gmail sender', async () => {
@@ -54,6 +54,22 @@ test('SMTP delivery failures return a safe generic error', async () => {
   );
 });
 
+test('Gmail sending quota failures return an actionable retry response', async () => {
+  setEmailSenderForTests(async () => {
+    const error = new Error('550 5.4.5 Daily user sending limit exceeded');
+    error.code = 'EENVELOPE';
+    error.responseCode = 550;
+    throw error;
+  });
+
+  await assert.rejects(
+    sendOtpEmail({ name: 'Buyer', email: 'buyer@example.test', otp: '123456' }),
+    error => error.status === 429
+      && error.retryAfter === 3600
+      && /sending limit reached/i.test(error.message)
+  );
+});
+
 test('Resend delivers OTPs and falls back to configured SMTP when the sender is rejected', async () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = Object.fromEntries([
@@ -95,7 +111,7 @@ test('Resend delivers OTPs and falls back to configured SMTP when the sender is 
 
     globalThis.fetch = async () => new Response('{"message":"sender not verified"}', { status: 422 });
     setEmailSenderForTests(null);
-    setSmtpFallbackSenderForTests(async payload => {
+    setSmtpSenderForTests(async payload => {
       fallbackMessages.push(payload);
       return { messageId: 'smtp_fallback_test' };
     });
@@ -108,6 +124,24 @@ test('Resend delivers OTPs and falls back to configured SMTP when the sender is 
     assert.equal(fallback.messageId, 'smtp_fallback_test');
     assert.equal(fallbackMessages[0].from, process.env.EMAIL_FROM);
     assert.match(fallbackMessages[0].text, /654321/);
+
+    globalThis.fetch = async () => new Response('{"message":"temporarily unavailable"}', { status: 503 });
+    const unavailableFallback = await sendOtpEmail({
+      name: 'Buyer',
+      email: 'buyer@example.test',
+      otp: '111222'
+    });
+    assert.equal(unavailableFallback.messageId, 'smtp_fallback_test');
+    assert.match(fallbackMessages[1].text, /111222/);
+
+    globalThis.fetch = async () => { throw new Error('Resend network unavailable'); };
+    const networkFallback = await sendOtpEmail({
+      name: 'Buyer',
+      email: 'buyer@example.test',
+      otp: '333444'
+    });
+    assert.equal(networkFallback.messageId, 'smtp_fallback_test');
+    assert.match(fallbackMessages[2].text, /333444/);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [key, value] of Object.entries(originalEnv)) {
@@ -115,6 +149,54 @@ test('Resend delivers OTPs and falls back to configured SMTP when the sender is 
       else process.env[key] = value;
     }
     setEmailSenderForTests(null);
-    setSmtpFallbackSenderForTests(null);
+    setSmtpSenderForTests(null);
+  }
+});
+
+test('Resend shared test sender routes OTP directly through SMTP', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = Object.fromEntries([
+    'RESEND_API_KEY',
+    'OTP_FROM_EMAIL',
+    'SMTP_USER',
+    'SMTP_PASS'
+  ].map(key => [key, process.env[key]]));
+  let resendRequested = false;
+  let smtpMessage;
+
+  try {
+    process.env.RESEND_API_KEY = 'test-resend-key';
+    process.env.OTP_FROM_EMAIL = 'Fishing Bid <onboarding@resend.dev>';
+    process.env.SMTP_USER = 'smtp@example.test';
+    process.env.SMTP_PASS = 'test-smtp-password';
+    globalThis.fetch = async () => {
+      resendRequested = true;
+      throw new Error('The shared Resend test sender cannot deliver to arbitrary recipients');
+    };
+    setEmailSenderForTests(null);
+    setSmtpSenderForTests(async message => {
+      smtpMessage = message;
+      return { messageId: 'smtp_direct_test' };
+    });
+
+    const sent = await sendOtpEmail({
+      name: 'Buyer',
+      email: 'buyer@example.test',
+      otp: '445566'
+    });
+
+    assert.equal(sent.messageId, 'smtp_direct_test');
+    assert.equal(resendRequested, false);
+    assert.equal(smtpMessage.from, process.env.EMAIL_FROM);
+    assert.deepEqual(smtpMessage.to, ['buyer@example.test']);
+    assert.match(smtpMessage.text, /445566/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    setEmailSenderForTests(null);
+    setSmtpSenderForTests(null);
   }
 });

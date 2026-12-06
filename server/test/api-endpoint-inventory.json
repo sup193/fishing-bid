@@ -4,7 +4,7 @@
     "server/src/routes/user.js",
     "server/src/routes/admin.js"
   ],
-  "endpointCount": 85,
+  "endpointCount": 90,
   "endpoints": [
     {
       "method": "GET",
@@ -115,6 +115,18 @@
       "authorizationProbe": "anonymous-401-and-buyer-403"
     },
     {
+      "method": "POST",
+      "path": "/api/admin/refunds/:paymentId",
+      "access": "admin",
+      "authorizationProbe": "anonymous-401-and-buyer-403"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/refunds/:paymentId/reconcile",
+      "access": "admin",
+      "authorizationProbe": "anonymous-401-and-buyer-403"
+    },
+    {
       "method": "GET",
       "path": "/api/admin/registration-requests",
       "access": "admin",
@@ -135,6 +147,12 @@
     {
       "method": "GET",
       "path": "/api/admin/reputation",
+      "access": "admin",
+      "authorizationProbe": "anonymous-401-and-buyer-403"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/revenue",
       "access": "admin",
       "authorizationProbe": "anonymous-401-and-buyer-403"
     },
@@ -427,6 +445,12 @@
       "authorizationProbe": "anonymous-401"
     },
     {
+      "method": "GET",
+      "path": "/api/orders/:id/invoice",
+      "access": "authenticated",
+      "authorizationProbe": "anonymous-401"
+    },
+    {
       "method": "POST",
       "path": "/api/orders/:id/reviews",
       "access": "authenticated",
@@ -435,6 +459,12 @@
     {
       "method": "PATCH",
       "path": "/api/orders/:id/status",
+      "access": "authenticated",
+      "authorizationProbe": "anonymous-401"
+    },
+    {
+      "method": "GET",
+      "path": "/api/payments/:transactionId/status",
       "access": "authenticated",
       "authorizationProbe": "anonymous-401"
     },

@@ -2296,3 +2296,74 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+.transaction-refunded {
+  color: #287449;
+}
+
+.transaction-amount .button {
+  white-space: nowrap;
+}
+
+.admin-revenue-page .admin-metrics {
+  margin-top: 20px;
+}
+
+.revenue-breakdown {
+  margin-top: 28px;
+}
+
+.revenue-breakdown h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.refund-case {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.refund-case-details,
+.refund-case-actions {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.refund-case-details small,
+.refund-review-note {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.refund-case-actions label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.refund-case-actions input {
+  min-width: 210px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+}
+
+@media (max-width: 600px) {
+  .refund-case {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .refund-case-actions,
+  .refund-case-actions input {
+    width: 100%;
+  }
+}

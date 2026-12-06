@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, CheckCircle2, ClipboardList, Clock3, Fish, Gavel, ImagePlus, MessageCircle, PackageCheck, Plus, ShoppingBag, Trash2, XCircle } from 'lucide-react';
+import { Activity, Bell, CheckCircle2, ClipboardList, Clock3, Fish, Gavel, ImagePlus, MessageCircle, PackageCheck, Plus, ShoppingBag, Trash2, XCircle } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { api } from '../api.js';
 import BidMonitoring from '../BidMonitoring.jsx';
@@ -8,6 +8,7 @@ import { sampleImageFor, sampleImageForFishType } from '../fishImages.js';
 import ReputationPanel from '../ReputationPanel.jsx';
 import { PricePredictionSummary } from '../PricePredictionTool.jsx';
 import DemandForecastPanel from '../DemandForecastPanel.jsx';
+import NotificationCenter from '../NotificationCenter.jsx';
 import useDialogAccessibility from '../useDialogAccessibility.js';
 
 const emptyForm = { fishType: '', quantity: '', quality: 'Premium', size: 'Medium', freshness: 'fresh', location: '', expectedPrice: '', salePrice: '', description: '', imageUrl: '', storagePath: '', saleMode: 'sale', minimumIncrement: 10, endTime: '' };
@@ -143,8 +144,10 @@ export default function FishermanDashboard({ initialView = 'inventory', onViewCh
       <NavLink to="/fisherman/demand" className={view === 'demand' ? 'active' : ''}><Activity size={17} /> Demand insights</NavLink>
       <NavLink to="/fisherman/bids" className={view === 'bids' ? 'active' : ''}><Gavel size={17} /> Bid history</NavLink>
       <NavLink to="/fisherman/transactions" className={view === 'transactions' ? 'active' : ''}><ClipboardList size={17} /> Transactions</NavLink>
+      <NavLink to="/notifications" className={view === 'notifications' ? 'active' : ''}><Bell size={17} /> Notifications</NavLink>
     </nav>
     {view === 'transactions' && <TransactionHistory title="Fisherman transaction history" />}
+    {view === 'notifications' && <NotificationCenter />}
     {view === 'reputation' && <ReputationPanel reputation={reputation} />}
     {view === 'demand' && <DemandForecastPanel role="fisherman" />}
     {view === 'bids' && <BidMonitoring title="Auction bid history & review" />}
