@@ -6,6 +6,9 @@ On a new project, run the migrations in order in the Supabase SQL Editor:
 2. [`migrations/202611220001_pending_registrations.sql`](./migrations/202611220001_pending_registrations.sql)
 3. [`migrations/202611220002_password_reset.sql`](./migrations/202611220002_password_reset.sql)
 4. [`migrations/202611240001_fisherman_registration_approval.sql`](./migrations/202611240001_fisherman_registration_approval.sql)
+5. [`migrations/202611250001_upi_payment_review.sql`](./migrations/202611250001_upi_payment_review.sql)
+6. [`migrations/202612060001_full_payment_refunds.sql`](./migrations/202612060001_full_payment_refunds.sql)
+7. [`migrations/202612070001_remove_razorpay_payment_attempt.sql`](./migrations/202612070001_remove_razorpay_payment_attempt.sql)
 
 For an existing Fishing Bid project with the first three migrations already applied, apply only `202611240001_fisherman_registration_approval.sql`. It replaces the OTP-consumption and fisherman-review functions, changes approval indexes to cover fishermen only, and queues existing unverified fisherman accounts for review without deleting user records.
 
