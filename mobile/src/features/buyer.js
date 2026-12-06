@@ -469,7 +469,7 @@ function MarketTrendCard({ data, days, fishType, loading, error, onDaysChange, o
         <View style={styles.trendCopy}>
           <Text style={styles.trendEyebrow}>LIVE OCEAN MARKET PULSE</Text>
           <Text style={styles.trendTitle}>Market price trends</Text>
-          <Text style={styles.muted}>Daily averages per kg; paid sales include verified Razorpay orders.</Text>
+          <Text style={styles.muted}>Daily averages per kg; paid sales include verified UPI orders.</Text>
         </View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
