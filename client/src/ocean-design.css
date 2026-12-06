@@ -2296,3 +2296,21 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Keep secondary buyer-market copy readable against the light card surfaces. */
+.buyer-dashboard .market-product-card .market-seller,
+.buyer-dashboard .market-product-card .market-product-facts,
+.buyer-dashboard .market-product-card .market-auction-fact,
+.buyer-dashboard .market-product-card .market-product-price > span,
+.buyer-dashboard .market-product-card .market-price-guide > span {
+  color: #43515b;
+}
+
+/* Auction detail metadata uses the same high-contrast text colour. */
+.auction-detail-page .auction-detail-content > p:not(.kicker):not(.quality-safety-note),
+.auction-detail-page .auction-live-summary article > span,
+.auction-detail-page .auction-bid-row > span,
+.auction-detail-page .auction-bid-row small {
+  color: #43515b;
+}
