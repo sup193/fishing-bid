@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 
 test('Expo buyer demand tab displays verified-data limitations', async ({ page }) => {
   await page.goto('/login');
