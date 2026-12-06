@@ -15,8 +15,8 @@ test('separates auction, fixed-price, and verified paid sale prices per kg', () 
     auctions: [{ id: 'auction-1', listing: 'auction-listing', startPrice: 300 }],
     bids: [{ auction: 'auction-1', amount: 420, createdAt: '2026-11-10T12:01:00.000Z' }],
     orders: [
-      { id: 'paid-order', listing: 'market-listing', quantity: 2, amount: 360, paymentStatus: 'paid', gateway: 'razorpay', paidAt: observedAt },
-      { id: 'pending-order', listing: 'market-listing', quantity: 2, amount: 900, paymentStatus: 'pending', gateway: 'razorpay', paidAt: observedAt },
+      { id: 'paid-order', listing: 'market-listing', quantity: 2, amount: 360, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', paidAt: observedAt },
+      { id: 'pending-order', listing: 'market-listing', quantity: 2, amount: 900, paymentStatus: 'pending', gateway: 'upi', paymentMethod: 'upi_qr', paidAt: observedAt },
       { id: 'practice-order', listing: 'market-listing', quantity: 2, amount: 1200, paymentStatus: 'paid', gateway: 'practice', paidAt: observedAt }
     ],
     startTime
@@ -37,8 +37,8 @@ test('ignores paid orders outside the range and records without a valid quantity
     auctions: [],
     bids: [],
     orders: [
-      { id: 'old-order', listing: listing.id, quantity: 1, amount: 600, paymentStatus: 'paid', gateway: 'razorpay', paidAt: '2026-11-06T18:00:00.000Z' },
-      { id: 'invalid-order', listing: listing.id, quantity: 0, amount: 600, paymentStatus: 'paid', gateway: 'razorpay', paidAt: observedAt }
+      { id: 'old-order', listing: listing.id, quantity: 1, amount: 600, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', paidAt: '2026-11-06T18:00:00.000Z' },
+      { id: 'invalid-order', listing: listing.id, quantity: 0, amount: 600, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', paidAt: observedAt }
     ],
     startTime
   });
