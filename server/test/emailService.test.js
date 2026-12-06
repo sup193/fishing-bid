@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { sendOtpEmail, setEmailSenderForTests, setSmtpSenderForTests } from '../src/emailService.js';
+import {
+  normalizeSmtpPassword,
+  sendOtpEmail,
+  setEmailSenderForTests,
+  setSmtpSenderForTests,
+  usesResend
+} from '../src/emailService.js';
 
 process.env.EMAIL_FROM = 'Fishing Bid <amorelicious1@gmail.com>';
 delete process.env.RESEND_API_KEY;
@@ -10,6 +16,19 @@ const sentMessages = [];
 after(() => {
   setEmailSenderForTests(null);
   setSmtpSenderForTests(null);
+});
+
+test('Gmail app-password formatting is normalized and Resend test senders use SMTP', () => {
+  assert.equal(normalizeSmtpPassword('smtp.gmail.com', 'abcd efgh ijkl mnop'), 'abcdefghijklmnop');
+  assert.equal(normalizeSmtpPassword('smtp.example.test', 'password with spaces'), 'password with spaces');
+  assert.equal(usesResend({
+    RESEND_API_KEY: 'configured',
+    OTP_FROM_EMAIL: 'Fishing Bid <onboarding@resend.dev>'
+  }), false);
+  assert.equal(usesResend({
+    RESEND_API_KEY: 'configured',
+    OTP_FROM_EMAIL: 'Fishing Bid <verify@example.test>'
+  }), true);
 });
 
 test('registration and password-reset OTPs use the branded Gmail sender', async () => {

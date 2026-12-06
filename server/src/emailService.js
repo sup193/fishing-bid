@@ -32,7 +32,7 @@ function getTransporter() {
       host,
       port,
       secure: secureValue === 'true',
-      auth: { user, pass }
+      auth: { user, pass: normalizeSmtpPassword(host, pass) }
     });
   }
   return transporter;
@@ -46,6 +46,20 @@ function isResendTestSender(value) {
   const sender = String(value || '');
   const address = sender.match(/<([^<>]+)>/)?.[1] || sender;
   return address.trim().toLowerCase().endsWith('@resend.dev');
+}
+
+export function normalizeSmtpPassword(host, password) {
+  return host.toLowerCase() === 'smtp.gmail.com'
+    ? password.replace(/\s+/g, '')
+    : password;
+}
+
+export function usesResend(env = process.env) {
+  return Boolean(
+    env.RESEND_API_KEY
+      && env.OTP_FROM_EMAIL
+      && !isResendTestSender(env.OTP_FROM_EMAIL)
+  );
 }
 
 function sendWithSmtp(payload) {
@@ -104,11 +118,7 @@ export async function sendOtpEmail({ name, email, otp, purpose = 'registration' 
   const subject = reset ? 'Reset your Fishing Bid password' : 'Verify your Fishing Bid account';
   const intro = reset ? 'We received a request to reset your password.' : 'Welcome to Fishing Bid!';
   const instruction = reset ? 'Use this code to continue resetting your password:' : 'Your email verification code is:';
-  const useResend = Boolean(
-    process.env.RESEND_API_KEY
-      && process.env.OTP_FROM_EMAIL
-      && !isResendTestSender(process.env.OTP_FROM_EMAIL)
-  );
+  const useResend = usesResend();
   const payload = {
     from: useResend ? process.env.OTP_FROM_EMAIL : process.env.EMAIL_FROM,
     to: [email],

@@ -50,6 +50,17 @@ test('production startup requires an explicit JWT secret and admin password', ()
     }),
     /OTP_FROM_EMAIL is required when RESEND_API_KEY is configured/
   );
+  assert.throws(
+    () => validateProductionConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: 'configured',
+      ADMIN_PASSWORD: 'configured',
+      RESEND_API_KEY: 'configured',
+      OTP_FROM_EMAIL: 'Fishing Bid <onboarding@resend.dev>',
+      OTP_HASH_SECRET: 'configured'
+    }),
+    /SMTP_HOST is required in production/
+  );
 });
 
 test('non-production startup retains local development defaults', () => {

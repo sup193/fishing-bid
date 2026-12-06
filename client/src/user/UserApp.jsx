@@ -1151,11 +1151,8 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
   const onStatusChangeRef = useRef(onStatusChange);
   const [address, setAddress] = useState('');
   const [payment, setPayment] = useState(null);
-<<<<<<< HEAD
   const previousPaymentStatus = useRef(null);
-=======
   const [razorpayPayment, setRazorpayPayment] = useState(null);
->>>>>>> 97ad079 (supriya)
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');

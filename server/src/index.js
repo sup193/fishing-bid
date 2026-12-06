@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import bcrypt from 'bcryptjs';
 
+import { usesResend } from './emailService.js';
 import userRoutes from './routes/user.js';
 import adminRoutes from './routes/admin.js';
 import {
@@ -51,7 +52,7 @@ export function validateProductionConfig(env = process.env) {
     throw new Error('ADMIN_PASSWORD is required in production');
   }
 
-  const resendConfigured = Boolean(env.RESEND_API_KEY && env.OTP_FROM_EMAIL);
+  const resendConfigured = usesResend(env);
   if (env.RESEND_API_KEY && !env.OTP_FROM_EMAIL) {
     throw new Error('OTP_FROM_EMAIL is required when RESEND_API_KEY is configured');
   }
