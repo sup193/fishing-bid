@@ -100,7 +100,7 @@ export default function AdminRevenue() {
               {busyId === row.paymentId ? 'Processing…' : 'Issue full refund'}
             </button>
           </div>}
-          {row.refund?.status === 'failed' && <small className="refund-review-note">Refund failed; review the gateway before starting another refund.</small>}
+          {row.refund?.status === 'failed' && <small className="refund-review-note">Refund is marked failed. Confirm the bank transfer outcome manually before taking further action.</small>}
         </article>)}
         {!data.refunds.length && <p className="empty">No verified payments are currently eligible for refund review.</p>}
       </section>
