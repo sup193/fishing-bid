@@ -14,7 +14,7 @@ The static security review found that login attempts were not throttled. Per-acc
 ## Safety boundaries
 
 - Backend integration tests use temporary local-adapter databases; they do not connect to production Supabase.
-- Email and Razorpay requests are mocked in tests. UPI tests do not transfer funds.
-- Playwright uses isolated local test servers on ports other than the existing API port 5000.
+- Email delivery is mocked in tests. UPI tests do not transfer funds.
+- Playwright uses isolated local test servers on ports other than the existing API port 5000. Each test resets its temporary fixture database before running.
 - Expo Playwright runs browser emulation; it is not native Android/iOS device testing.
 - Live Supabase schema constraints require a dedicated isolated PostgreSQL/Supabase test project and are not claimed as verified by local-adapter tests.
