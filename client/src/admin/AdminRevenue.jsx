@@ -90,12 +90,12 @@ export default function AdminRevenue() {
             {row.refund?.gatewayError && <small>{row.refund.gatewayError}</small>}
           </div>
           {row.canRefund && <div className="refund-case-actions">
-            {<label>Completed refund reference<input
+            <label>Completed refund reference<input
               value={references[row.paymentId] || ''}
               onChange={event => setReferences(current => ({ ...current, [row.paymentId]: event.target.value }))}
               maxLength={40}
               autoComplete="off"
-            /></label>}
+            /></label>
             <button className="button small primary" type="button" onClick={() => startRefund(row)} disabled={Boolean(busyId)}>
               {busyId === row.paymentId ? 'Processing…' : 'Issue full refund'}
             </button>
