@@ -4,7 +4,7 @@
     "server/src/routes/user.js",
     "server/src/routes/admin.js"
   ],
-  "endpointCount": 85,
+  "endpointCount": 84,
   "endpoints": [
     {
       "method": "GET",
@@ -117,12 +117,6 @@
     {
       "method": "POST",
       "path": "/api/admin/refunds/:paymentId",
-      "access": "admin",
-      "authorizationProbe": "anonymous-401-and-buyer-403"
-    },
-    {
-      "method": "POST",
-      "path": "/api/admin/refunds/:paymentId/reconcile",
       "access": "admin",
       "authorizationProbe": "anonymous-401-and-buyer-403"
     },
