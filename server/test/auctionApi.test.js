@@ -276,6 +276,15 @@ test('parallel request retries remain idempotent and final-window API bids exten
   assert.equal(retriedHistory.data.bids.length, 1);
   assert.equal(retriedHistory.data.auction.bidCount, 1);
 
+  // Reset the final-window fixture immediately before testing timer extension.
+  const localDbPath = process.env.TIDEMARKET_LOCAL_DB_PATH;
+  const localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf8'));
+
+  localDb.auctions['auction-late'].endTime =
+    new Date(Date.now() + 30_000).toISOString();
+
+  fs.writeFileSync(localDbPath, JSON.stringify(localDb, null, 2));
+
   const before = await api('/auctions/auction-late');
   const extended = await api('/auctions/auction-late/bids', {
     token: buyerToken,
