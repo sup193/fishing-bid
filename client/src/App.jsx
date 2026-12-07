@@ -83,7 +83,7 @@ export default function App() {
     localStorage.removeItem('tide_token');
     localStorage.removeItem('tide_user');
     setUser(null);
-    navigate('/login', { replace: true, state: null });
+    navigate('/', { replace: true, state: null });
   };
   const openAuth = (mode, from) => navigate(
     mode === 'register' ? '/register' : '/login',
