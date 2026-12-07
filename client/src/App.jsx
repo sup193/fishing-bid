@@ -80,13 +80,13 @@ export default function App() {
       .finally(() => setSessionLoading(false));
   }, []);
   const logout = () => {
-    // Move out of the protected route before clearing the user. Otherwise
-    // RouteGuard can render in between those updates and save the protected
-    // URL (for example /profile) as the next login return destination.
+    // Send the user directly to the guest login route. Navigating through a
+    // protected route such as /profile while clearing the session can let
+    // RouteGuard capture that stale path as the next login return destination.
     localStorage.removeItem('tide_token');
     localStorage.removeItem('tide_user');
-    navigate('/', { replace: true, state: null });
     setUser(null);
+    navigate('/login', { replace: true, state: null });
   };
   const openAuth = (mode, from) => navigate(
     mode === 'register' ? '/register' : '/login',
