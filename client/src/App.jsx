@@ -55,7 +55,7 @@ export default function App() {
     localStorage.setItem('tide_token', result.token);
     localStorage.setItem('tide_user', JSON.stringify(result.user));
     setUser(result.user);
-    navigate(internalReturnPath(location.state?.from) || '/dashboard', { replace: true });
+    navigate(internalReturnPath(location.state?.from) || (result.user?.role === 'admin' ? '/admin' : '/dashboard'), { replace: true });
   };
   useEffect(() => {
     const token = localStorage.getItem('tide_token');
@@ -80,13 +80,12 @@ export default function App() {
       .finally(() => setSessionLoading(false));
   }, []);
   const logout = () => {
-    // Send the user directly to the guest login route. Navigating through a
-    // protected route such as /profile while clearing the session can let
-    // RouteGuard capture that stale path as the next login return destination.
+    // Navigate away before clearing the user so RouteGuard never sees an
+    // unauthenticated render at the protected profile URL and saves it.
     localStorage.removeItem('tide_token');
     localStorage.removeItem('tide_user');
-    setUser(null);
     navigate('/login', { replace: true, state: null });
+    setUser(null);
   };
   const openAuth = (mode, from) => navigate(
     mode === 'register' ? '/register' : '/login',
