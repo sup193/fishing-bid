@@ -703,7 +703,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     setDemandFishType('');
     setSearchParams({});
     window.requestAnimationFrame(() => {
-      document.getElementById('fresh-catch-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('fresh-catch-title')?.scrollIntoView({ behavior: 'instant', block: 'start' });
     });
   };
 
