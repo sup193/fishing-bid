@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 
 test('local guest landing page records browser navigation timing', async ({ page }, testInfo) => {
   const response = await page.goto('/');

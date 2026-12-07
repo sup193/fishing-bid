@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 import { e2eMobileApiUrl } from './urls.js';
 
 const password = 'auction-test-password';

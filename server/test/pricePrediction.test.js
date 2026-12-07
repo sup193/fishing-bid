@@ -27,10 +27,10 @@ test('excludes demo, unverified, and malformed transactions from price history',
     { id: 'demo-listing', fishType: 'Tuna', location: 'Mangaluru', demo: true }
   ];
   const orders = [
-    { id: 'verified', listing: 'real', quantity: 2, amount: 800, paymentStatus: 'paid', gateway: 'razorpay', transactionRef: 'pay_1', paidAt: '2026-03-01T00:00:00.000Z' },
-    { id: 'without-reference', listing: 'real', quantity: 2, amount: 900, paymentStatus: 'paid', gateway: 'razorpay', paidAt: '2026-03-01T00:00:00.000Z' },
-    { id: 'demo', listing: 'real', quantity: 2, amount: 1000, paymentStatus: 'paid', gateway: 'razorpay', transactionRef: 'pay_demo', demo: true, paidAt: '2026-03-01T00:00:00.000Z' },
-    { id: 'demo-listing-sale', listing: 'demo-listing', quantity: 2, amount: 1000, paymentStatus: 'paid', gateway: 'razorpay', transactionRef: 'pay_2', paidAt: '2026-03-01T00:00:00.000Z' }
+    { id: 'verified', listing: 'real', quantity: 2, amount: 800, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', transactionRef: 'pay_1', paidAt: '2026-03-01T00:00:00.000Z' },
+    { id: 'without-reference', listing: 'real', quantity: 2, amount: 900, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', paidAt: '2026-03-01T00:00:00.000Z' },
+    { id: 'demo', listing: 'real', quantity: 2, amount: 1000, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', transactionRef: 'pay_demo', demo: true, paidAt: '2026-03-01T00:00:00.000Z' },
+    { id: 'demo-listing-sale', listing: 'demo-listing', quantity: 2, amount: 1000, paymentStatus: 'paid', gateway: 'upi', paymentMethod: 'upi_qr', transactionRef: 'pay_2', paidAt: '2026-03-01T00:00:00.000Z' }
   ];
 
   const observations = verifiedSaleObservations(orders, listings);

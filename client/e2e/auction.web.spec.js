@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 import { e2eWebUrl } from './urls.js';
 
 async function login(page, email) {
@@ -92,6 +93,10 @@ test('closed auctions disable bids and the winning buyer can open existing check
   const checkoutButton = winnerDetail.getByRole('button', { name: 'Checkout winning bid' });
   await expect(checkoutButton).toBeVisible();
   await checkoutButton.click();
-  await expect(page.getByRole('heading', { name: 'Prepare your UPI payment.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to payment' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Complete your payment' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Delivery or pickup address' }).fill('E2E Test Port, Udupi');
+  await page.getByRole('button', { name: 'Continue with UPI QR' }).click();
+  await expect(page.getByRole('heading', { name: 'Pay by UPI QR' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /UPI payment QR for order/ })).toBeVisible();
+  await expect(page.getByLabel('UPI UTR / reference number')).toBeVisible();
 });

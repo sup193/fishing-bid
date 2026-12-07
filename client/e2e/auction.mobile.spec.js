@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 
 test('Expo buyer can browse, bid, enable automatic bidding and see closed state', async ({ page }) => {
   await page.goto('/login');

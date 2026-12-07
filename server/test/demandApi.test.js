@@ -40,10 +40,7 @@ before(async () => {
   process.env.TIDEMARKET_DATABASE = 'local';
   process.env.TIDEMARKET_LOCAL_DB_PATH = path.join(tempDir, 'local-db.json');
   process.env.JWT_SECRET = 'test-only-demand-jwt-secret';
-  process.env.RAZORPAY_KEY_ID = '';
-  process.env.RAZORPAY_KEY_SECRET = '';
-  process.env.RAZORPAY_WEBHOOK_SECRET = '';
-  await createAuctionDatabase(process.env.TIDEMARKET_LOCAL_DB_PATH);
+        await createAuctionDatabase(process.env.TIDEMARKET_LOCAL_DB_PATH);
   const database = JSON.parse(fs.readFileSync(process.env.TIDEMARKET_LOCAL_DB_PATH, 'utf8'));
   const passwordHash = await bcrypt.hash('auction-test-password', 4);
   database.users.admin = { name: 'Test Admin', email: 'admin@demand.test', passwordHash, role: 'admin' };
@@ -57,7 +54,8 @@ before(async () => {
       quantity: 30,
       amount: 15000,
       paymentStatus: 'paid',
-      gateway: 'razorpay',
+      gateway: 'upi',
+      paymentMethod: 'upi_qr',
       transactionRef: 'pay_demand_sale_a',
       orderStatus: 'completed',
       createdAt: '2026-03-01T10:00:00.000Z'
@@ -69,7 +67,8 @@ before(async () => {
       quantity: 20,
       amount: 10000,
       paymentStatus: 'paid',
-      gateway: 'razorpay',
+      gateway: 'upi',
+      paymentMethod: 'upi_qr',
       transactionRef: 'pay_demand_sale_b',
       orderStatus: 'completed',
       createdAt: '2026-03-02T10:00:00.000Z'
@@ -81,7 +80,8 @@ before(async () => {
       quantity: 1000,
       amount: 100000,
       paymentStatus: 'pending',
-      gateway: 'razorpay',
+      gateway: 'upi',
+      paymentMethod: 'upi_qr',
       transactionRef: 'pending_demand_sale',
       orderStatus: 'completed',
       createdAt: '2026-03-03T10:00:00.000Z'

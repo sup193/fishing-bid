@@ -13,7 +13,8 @@ const paidCompletedOrder = {
   buyer: 'buyer-1',
   listing: 'listing-1',
   paymentStatus: 'paid',
-  gateway: 'razorpay',
+  gateway: 'upi',
+  paymentMethod: 'upi_qr',
   transactionRef: 'pay_verified',
   orderStatus: 'completed',
   expectedDeliveryAt: '2026-03-05T00:00:00.000Z',
@@ -31,7 +32,7 @@ test('maps trust scores to the published reputation levels', () => {
   assert.equal(reputationLevel(39), 'Needs Improvement');
 });
 
-test('only captured, non-demo Razorpay orders with transaction references are verified', () => {
+test('only admin-verified, non-demo UPI orders with transaction references are verified', () => {
   assert.equal(isVerifiedPaidOrder(paidCompletedOrder), true);
   assert.equal(isVerifiedPaidOrder({ ...paidCompletedOrder, transactionRef: undefined }), false);
   assert.equal(isVerifiedPaidOrder({ ...paidCompletedOrder, demo: true }), false);

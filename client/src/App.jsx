@@ -15,7 +15,7 @@ function internalReturnPath(from) {
       : '';
   if (!requestedPath.startsWith('/') || requestedPath.startsWith('//')) return null;
   const destination = new URL(requestedPath, window.location.origin);
-  if (destination.origin !== window.location.origin || ['/login', '/register'].includes(destination.pathname)) return null;
+  if (destination.origin !== window.location.origin || ['/login', '/register', '/profile'].includes(destination.pathname)) return null;
   return `${destination.pathname}${destination.search}${destination.hash}`;
 }
 
@@ -55,7 +55,7 @@ export default function App() {
     localStorage.setItem('tide_token', result.token);
     localStorage.setItem('tide_user', JSON.stringify(result.user));
     setUser(result.user);
-    navigate(internalReturnPath(location.state?.from) || '/dashboard', { replace: true });
+    navigate(internalReturnPath(location.state?.from) || (result.user?.role === 'admin' ? '/admin' : '/dashboard'), { replace: true });
   };
   useEffect(() => {
     const token = localStorage.getItem('tide_token');
@@ -80,10 +80,12 @@ export default function App() {
       .finally(() => setSessionLoading(false));
   }, []);
   const logout = () => {
+    // Navigate away before clearing the user so RouteGuard never sees an
+    // unauthenticated render at the protected profile URL and saves it.
     localStorage.removeItem('tide_token');
     localStorage.removeItem('tide_user');
+    navigate('/login', { replace: true, state: null });
     setUser(null);
-    navigate('/login', { replace: true });
   };
   const openAuth = (mode, from) => navigate(
     mode === 'register' ? '/register' : '/login',
@@ -132,7 +134,7 @@ export default function App() {
       <Route path="/transactions" element={user?.role === 'fisherman' ? fishermanRoute('transactions') : user?.role === 'admin' ? adminRoute('transactions') : buyerRoute('transactions')} />
       <Route path="/prices" element={user?.role === 'admin' ? adminRoute('trust') : user?.role === 'fisherman' ? fishermanRoute('inventory') : buyerRoute('prices')} />
       <Route path="/demand" element={user?.role === 'admin' ? adminRoute('demand') : user?.role === 'fisherman' ? fishermanRoute('demand') : buyerRoute('demand')} />
-      <Route path="/notifications" element={user?.role === 'fisherman' ? fishermanRoute('notifications') : buyerRoute('notifications')} />
+      <Route path="/notifications" element={buyerRoute('notifications')} />
       <Route path="/my-auctions" element={fishermanRoute('inventory')} />
       <Route path="/create-auction" element={fishermanRoute('create-auction')} />
       <Route path="/create-listing" element={fishermanRoute('create-listing')} />

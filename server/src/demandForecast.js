@@ -426,7 +426,7 @@ export function buildDemandInsights({
     name: 'Weighted moving average',
     version: DEMAND_MODEL_VERSION,
     status: totalSales >= 3 ? 'baseline' : 'insufficient_data',
-    trainingData: 'Verified, non-demo Razorpay-paid order quantities only',
+    trainingData: 'Verified, non-demo UPI-paid order quantities only',
     lookbackDays: [7, 28, 90]
   };
   const recommendations = fishermanId

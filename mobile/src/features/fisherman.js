@@ -21,7 +21,7 @@ const blankListing = {
 };
 const hasVerifiedPayment = order => order.verifiedPayment === true
   || (order.paymentStatus === 'paid'
-    && (order.gateway === 'razorpay' || (order.gateway === 'upi' && order.paymentMethod === 'upi_qr'))
+    && order.gateway === 'upi' && order.paymentMethod === 'upi_qr'
     && Boolean(order.transactionRef));
 
 export function FishermanInventoryScreen() {
@@ -567,11 +567,11 @@ export function FishermanSalesScreen() {
     <Page title="Selling data" subtitle="Only verified paid orders count toward completed sales." onRefresh={() => { setRefreshing(true); load(); }} refreshing={refreshing}>
       <Stat label="Verified sales" value={money(total)} note={`${paidOrders.length} paid orders`} />
       {error ? <Notice>{error}</Notice> : null}
-      {loading ? <Loading label="Loading sales…" /> : error ? null : !paidOrders.length ? <Empty>Verified UPI and Razorpay sales will appear here after payment review.</Empty> : paidOrders.map(order => (
+      {loading ? <Loading label="Loading sales…" /> : error ? null : !paidOrders.length ? <Empty>Verified UPI sales will appear here after payment review.</Empty> : paidOrders.map(order => (
         <Card key={order.id}>
           <Text style={styles.orderTitle}>{order.listingDetails?.fishType || 'Fish order'} · {money(order.amount)}</Text>
           <Text style={styles.orderMeta}>Order {order.orderNumber || order.id} · {order.quantity || 0} kg</Text>
-          <Text style={styles.orderMeta}>{order.orderStatus || 'pending'} · Paid via {order.gateway === 'upi' ? 'UPI QR' : order.gateway === 'razorpay' ? 'Razorpay' : 'verified payment'}</Text>
+          <Text style={styles.orderMeta}>{order.orderStatus || 'pending'} · Paid via {'UPI QR'}</Text>
         </Card>
       ))}
     </Page>

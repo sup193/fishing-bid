@@ -13,7 +13,6 @@ const paymentStatusLabels = {
 
 function paymentMethodLabel(transaction) {
   if (transaction.gateway === 'upi' || transaction.paymentMethod === 'upi_qr') return 'UPI QR';
-  if (transaction.gateway === 'razorpay') return 'Razorpay';
   return transaction.paymentMethod || transaction.gateway || 'Payment';
 }
 

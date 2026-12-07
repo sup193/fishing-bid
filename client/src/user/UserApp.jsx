@@ -251,7 +251,7 @@ function MarketTrendChart({ data, loading, error, days, onDaysChange, fishType, 
         </svg>
       </div>
       <div className="market-trend-legend">{sources.map(source => <span key={source.key}><i style={{ backgroundColor: source.color }} />{source.label}</span>)}</div>
-      <p className="market-trend-footnote">Auction bars show each listing’s latest observed auction price (the starting bid until the first bid); fixed-price bars show listed prices. Paid-sale bars use verified Razorpay and UPI orders divided by order quantity. All prices are per kg.</p>
+      <p className="market-trend-footnote">Auction bars show each listing’s latest observed auction price (the starting bid until the first bid); fixed-price bars show listed prices. Paid-sale bars use verified UPI orders divided by order quantity. All prices are per kg.</p>
     </>}
   </section>;
 }
@@ -687,15 +687,6 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     setTransactionRefresh(value => value + 1);
     return payment;
   };
-  const startRazorpayPayment = async form => {
-    if (!user) return onAuth('login', selectedListingPath());
-    const payment = await api.createRazorpayPayment({
-      ...(checkout.type === 'auction' ? { auctionId: selected.auction.id } : { listingId: selected.id }),
-      address: form.address
-    });
-    setTransactionRefresh(value => value + 1);
-    return payment;
-  };
   const submitUpiReference = async (transactionId, utr) => {
     const result = await api.submitUpiReference({ transactionId, utr });
     setTransactionRefresh(value => value + 1);
@@ -712,7 +703,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     setDemandFishType('');
     setSearchParams({});
     window.requestAnimationFrame(() => {
-      document.getElementById('fresh-catch-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('fresh-catch-title')?.scrollIntoView({ behavior: 'instant', block: 'start' });
     });
   };
 
@@ -1113,59 +1104,27 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
         {message && <p className={messageType === 'success' ? 'success-notice' : 'notice'} role="status">{message}</p>}
       </section>
     </main>}
-    {checkout && <CheckoutForm type={checkout.type} onClose={() => setCheckout(null)} onSubmit={startPayment} onSubmitRazorpay={startRazorpayPayment} onSubmitReference={submitUpiReference} onStatusChange={() => setTransactionRefresh(value => value + 1)} />}
+    {checkout && <CheckoutForm type={checkout.type} onClose={() => setCheckout(null)} onSubmit={startPayment} onSubmitReference={submitUpiReference} onStatusChange={() => setTransactionRefresh(value => value + 1)} />}
   </div>;
 }
 
-let razorpayScriptPromise;
-
-function loadRazorpayCheckout() {
-  if (window.Razorpay) return Promise.resolve();
-  if (!razorpayScriptPromise) {
-    razorpayScriptPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.async = true;
-      script.onload = () => window.Razorpay
-        ? resolve()
-        : reject(new Error('Razorpay Checkout could not be initialized.'));
-      script.onerror = () => reject(new Error('Could not load Razorpay Checkout. Check your connection and try again.'));
-      document.body.appendChild(script);
-    }).catch(error => {
-      razorpayScriptPromise = null;
-      throw error;
-    });
-  }
-  return razorpayScriptPromise;
-}
-
-function mergeRazorpayStatus(current, status) {
-  const { amount, ...details } = status;
-  return current
-    ? { ...current, ...details }
-    : { ...details, displayAmount: Number(amount) };
-}
-
-function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitReference, onStatusChange }) {
+function CheckoutForm({ type, onClose, onSubmit, onSubmitReference, onStatusChange }) {
   const dialogRef = useRef(null);
   const onStatusChangeRef = useRef(onStatusChange);
   const [address, setAddress] = useState('');
   const [payment, setPayment] = useState(null);
   const previousPaymentStatus = useRef(null);
-  const [razorpayPayment, setRazorpayPayment] = useState(null);
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [submittingReference, setSubmittingReference] = useState(false);
   const operationInProgress = useRef(false);
-  const verificationInProgress = useRef(false);
   onStatusChangeRef.current = onStatusChange;
   useDialogAccessibility({ open: true, dialogRef, onClose, focusKey: type });
   const paymentTransactionId = payment?.transactionId;
   const paymentStatus = payment?.status;
-  const razorpayTransactionId = razorpayPayment?.transactionId;
-  const razorpayStatus = razorpayPayment?.status;
+
   useEffect(() => {
     if (previousPaymentStatus.current === 'pending_verification' && paymentStatus === 'paid') {
       window.alert('Payment approved! Your Fishing Bid order is now confirmed.');
@@ -1176,6 +1135,7 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
     }
     previousPaymentStatus.current = paymentStatus;
   }, [paymentStatus, payment?.rejectionReason]);
+
   useEffect(() => {
     if (!paymentTransactionId || paymentStatus !== 'pending_verification') return undefined;
     let active = true;
@@ -1200,25 +1160,7 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
       window.clearInterval(interval);
     };
   }, [paymentStatus, paymentTransactionId]);
-  useEffect(() => {
-    if (!razorpayTransactionId || !['pending', 'verifying'].includes(razorpayStatus)) return undefined;
-    let active = true;
-    const refreshStatus = async () => {
-      try {
-        const status = await api.razorpayPaymentStatus(razorpayTransactionId);
-        if (!active) return;
-        setRazorpayPayment(current => mergeRazorpayStatus(current, status));
-        if (['paid', 'failed'].includes(status.status)) onStatusChangeRef.current?.();
-      } catch {
-        if (active) setError('Could not refresh Razorpay payment status. The server will continue reconciling your payment.');
-      }
-    };
-    const interval = window.setInterval(refreshStatus, 5000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [razorpayStatus, razorpayTransactionId]);
+
   const submit = async event => {
     event.preventDefault();
     if (operationInProgress.current) return;
@@ -1226,90 +1168,15 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
     setLoading(true);
     setError('');
     try {
-      if (event.nativeEvent.submitter?.value === 'razorpay') {
-        let attempt = razorpayPayment;
-        if (!attempt || attempt.status === 'failed') {
-          attempt = await onSubmitRazorpay({ address });
-          attempt = { ...attempt, status: 'pending', displayAmount: Number(attempt.amount) / 100 };
-          setRazorpayPayment(attempt);
-        }
-        await loadRazorpayCheckout();
-        const checkout = new window.Razorpay({
-          key: attempt.keyId,
-          amount: attempt.amount,
-          currency: attempt.currency,
-          order_id: attempt.gatewayOrderId,
-          name: 'Fishing Bid',
-          description: `Order ${attempt.orderNumber}`,
-          handler: async response => {
-            if (verificationInProgress.current) return;
-            verificationInProgress.current = true;
-            setRazorpayPayment(current => current ? { ...current, status: 'verifying' } : current);
-            try {
-              const verified = await api.verifyRazorpayPayment({
-                transactionId: attempt.transactionId,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature
-              });
-              setRazorpayPayment(current => mergeRazorpayStatus(current, verified));
-              if (verified.status === 'paid') onStatusChangeRef.current?.();
-            } catch (verificationError) {
-              try {
-                const status = await api.razorpayPaymentStatus(attempt.transactionId);
-                setRazorpayPayment(current => mergeRazorpayStatus(current, status));
-                if (status.status === 'paid') onStatusChangeRef.current?.();
-                else if (status.status === 'failed') setError('Razorpay confirmed that this payment failed. You can try again.');
-                else setError('Payment has not been confirmed yet. Do not retry until its status is updated.');
-              } catch {
-                setError(`Could not confirm payment with the server. ${verificationError.message}`);
-              }
-            } finally {
-              verificationInProgress.current = false;
-            }
-          },
-          modal: {
-            ondismiss: () => {
-              if (!verificationInProgress.current) {
-                setError('Checkout was closed. If you completed payment, its status will update after server verification.');
-              }
-            }
-          },
-          prefill: {}
-        });
-        checkout.on('payment.failed', async event => {
-          const paymentId = event.error?.metadata?.payment_id;
-          const orderId = event.error?.metadata?.order_id;
-          if (!paymentId || !orderId) {
-            setError('Razorpay reported a failed payment, but did not provide the details needed to confirm it. The attempt remains pending.');
-            return;
-          }
-          try {
-            const failed = await api.failRazorpayPayment({
-              transactionId: attempt.transactionId,
-              razorpay_order_id: orderId,
-              razorpay_payment_id: paymentId
-            });
-            setRazorpayPayment(current => mergeRazorpayStatus(current, failed));
-            setError('Razorpay reported that this payment failed. You can try again.');
-            onStatusChangeRef.current?.();
-          } catch (failureError) {
-            setError(`Could not confirm the reported payment failure. ${failureError.message}`);
-          }
-        });
-        checkout.open();
-      } else {
-        setPayment(await onSubmit({ address }));
-      }
+      setPayment(await onSubmit({ address }));
     } catch (err) {
-      setError(err.message.includes('Razorpay credentials are not configured')
-        ? 'Razorpay is not configured on the server. Add Razorpay Test Mode keys to the server environment and restart the API. No payment was started.'
-        : err.message);
+      setError(err.message);
     } finally {
       setLoading(false);
       operationInProgress.current = false;
     }
   };
+
   const submitReference = async event => {
     event.preventDefault();
     setSubmittingReference(true);
@@ -1330,6 +1197,7 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
       setSubmittingReference(false);
     }
   };
+
   const copyValue = async (value, label) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -1341,33 +1209,17 @@ function CheckoutForm({ type, onClose, onSubmit, onSubmitRazorpay, onSubmitRefer
   const currencyAmount = payment
     ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(Number(payment.amount))
     : '';
-  const razorpayCurrencyAmount = razorpayPayment
-    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(Number(razorpayPayment.displayAmount ?? razorpayPayment.amount))
-    : '';
+
   return <div className="modal-backdrop" onClick={onClose}>
-    <div ref={dialogRef} className={`modal ${payment || razorpayPayment ? 'upi-checkout-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="checkout-title" onClick={event => event.stopPropagation()}>
+    <div ref={dialogRef} className={`modal ${payment ? 'upi-checkout-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="checkout-title" onClick={event => event.stopPropagation()}>
       <button className="close" type="button" aria-label="Close checkout" onClick={onClose}>×</button>
       <p className="kicker">{type === 'buyout' ? 'BUYOUT ORDER' : 'AUCTION CHECKOUT'}</p>
-      <h2 id="checkout-title">{payment ? 'Pay by UPI QR' : razorpayPayment?.status === 'paid' ? 'Payment confirmed' : 'Complete your payment.'}</h2>
-      {!payment && razorpayPayment?.status === 'paid' ? <div className="upi-payment-details">
-        <div className="upi-payment-summary">
-          <strong>{razorpayCurrencyAmount}</strong>
-          <span>Payment verified · Order {razorpayPayment.orderNumber}</span>
-        </div>
-        <p className="success-notice" role="status">Payment verified. Your order is being processed.</p>
-        <button className="button secondary full" type="button" onClick={onClose}>Close</button>
-      </div> : !payment ? <form onSubmit={submit}>
+      <h2 id="checkout-title">{payment ? 'Pay by UPI QR' : 'Complete your payment'}</h2>
+      {!payment ? <form onSubmit={submit}>
         <label htmlFor="checkout-address">Delivery or pickup address</label>
-        <textarea id="checkout-address" name="address" aria-label="Delivery or pickup address" data-dialog-autofocus="true" placeholder="Delivery or pickup address" value={address} onChange={event => setAddress(event.target.value)} rows="3" required disabled={razorpayPayment?.status === 'pending'} />
-        {razorpayPayment?.status === 'pending' && <p className="upi-pending" role="status">Razorpay payment for {razorpayCurrencyAmount} is pending. Reopen checkout to continue; do not start a second payment.</p>}
-        {razorpayPayment?.status === 'failed' && <p className="notice" role="status">The previous Razorpay attempt failed. You may retry with Razorpay or choose UPI.</p>}
+        <textarea id="checkout-address" name="address" aria-label="Delivery or pickup address" data-dialog-autofocus="true" placeholder="Delivery or pickup address" value={address} onChange={event => setAddress(event.target.value)} rows="3" required />
         {error && <p className="form-error" role="alert">{error}</p>}
-        {razorpayPayment?.status === 'pending'
-          ? <button className="button primary full" type="submit" value="razorpay" disabled={loading}>{loading ? 'Opening checkout…' : 'Resume Razorpay checkout'}</button>
-          : <>
-            <button className="button primary full" type="submit" value="razorpay" disabled={loading}>{loading ? 'Preparing payment…' : 'Pay securely with Razorpay'}</button>
-            <button className="button secondary full" type="submit" value="upi" disabled={loading}>{loading ? 'Preparing payment…' : 'Continue with UPI QR'}</button>
-          </>}
+        <button className="button primary full" type="submit" disabled={loading}>{loading ? 'Preparing UPI QR…' : 'Continue with UPI QR'}</button>
       </form> : <div className="upi-payment-details">
         <div className="upi-payment-summary">
           <strong>{currencyAmount}</strong>

@@ -885,7 +885,7 @@
 .recommendation-wishlist-filter svg{color:#d07171}
 .recommendation-wishlist-filter span{margin-left:auto;color:var(--muted);font-size:9px}
 .recommendation-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
-.recommendation-card>p{min-height:28px;margin:0 0 7px;color:var(--sea);font-size:10px;font-weight:700}
+.recommendation-card>p{min-height:28px;margin:0 0 7px;color:var(--sea-text);font-size:10px;font-weight:700}
 .recommendation-note,.recommendation-message{margin:12px 0 0;color:var(--muted);font-size:10px;line-height:1.5}
 .market-listing-error{margin:0 0 14px}
 .market-pulse-section{margin-bottom:26px}

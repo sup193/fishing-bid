@@ -28,6 +28,12 @@ export async function createAuctionDatabase(databasePath) {
       email: 'other-fisherman@auction.test',
       passwordHash,
       role: 'fisherman'
+    }],
+    ['admin-1', {
+      name: 'Admin',
+      email: 'admin@auction.test',
+      passwordHash,
+      role: 'admin'
     }]
   ]);
   const listings = {
@@ -156,6 +162,12 @@ export async function createAuctionDatabase(databasePath) {
         orderNumber: 'test-settlement-order',
         buyer: 'buyer-1',
         amount: 8400,
+        currency: 'INR',
+        gateway: 'upi',
+        paymentMethod: 'upi_qr',
+        upiRecipientId: 'itssupriyak1@okaxis',
+        upiPaymentReference: 'TMSETTLEMENTPAYMENT01',
+        verificationStatus: 'awaiting_payment',
         status: 'pending'
       }
     },

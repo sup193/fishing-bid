@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import './resetFixtures.js';
 
 async function login(page, email) {
   await page.goto('/login');
