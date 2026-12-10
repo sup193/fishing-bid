@@ -47,8 +47,9 @@ export default function App() {
 
   const auth = async form => {
     const result = authMode === 'login' ? await api.login(form) : await api.register(form);
-    if (result.status === 'pending') return result;
+    if (result.status === 'pending' || result.status === 'pending_admin') return result;
     completeAuthentication(result);
+    return result;
   };
   const completeAuthentication = result => {
     if (!result?.token) return;
@@ -267,7 +268,7 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
   const [form, setForm] = useState({});
   const [error, setError] = useState('');
   const [pending, setPending] = useState(null);
-  const [registrationComplete, setRegistrationComplete] = useState('');
+  const [registrationComplete, setRegistrationComplete] = useState(null);
   const [otp, setOtp] = useState('');
   const [seconds, setSeconds] = useState(0);
   const [submittingOtp, setSubmittingOtp] = useState(false);
@@ -301,7 +302,7 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
   }, [resetSeconds]);
   useEffect(() => {
     setPending(null);
-    setRegistrationComplete('');
+    setRegistrationComplete(null);
     setOtp('');
     setSeconds(0);
     setError('');
@@ -414,6 +415,8 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
       if (result?.status === 'pending') {
         setPending(result);
         setSeconds(60);
+      } else if (result?.status === 'pending_admin') {
+        setRegistrationComplete({ title: 'Registration submitted.', message: result.message });
       }
     } catch (err) {
       setError(err.message);
@@ -432,7 +435,7 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
       if (result.status === 'pending_admin') {
         setPending(null);
         setOtp('');
-        setRegistrationComplete(result.message);
+        setRegistrationComplete({ title: 'Email verified.', message: result.message });
         return;
       }
       if (!result.token || !result.user) throw new Error('Email verification could not complete account activation.');
@@ -548,10 +551,10 @@ function AuthModal({ mode, onClose, onSwitch, onSubmit, onAuthenticated }) {
           <button className="button primary full" type="button" onClick={backToLogin}>Back to Login</button>
         </>}
       </> : registrationComplete ? <>
-        <h2 id="auth-modal-title">Email verified.</h2>
-        <p>{registrationComplete}</p>
+        <h2 id="auth-modal-title">{registrationComplete.title}</h2>
+        <p>{registrationComplete.message}</p>
         <button className="button primary full" type="button" onClick={() => {
-          setRegistrationComplete('');
+          setRegistrationComplete(null);
           onSwitch();
         }}>Go to login</button>
       </> : pending ? <>

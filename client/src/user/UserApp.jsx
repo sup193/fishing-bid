@@ -93,7 +93,7 @@ function countdown(endTime, now) {
   return days ? `${days}d ${hours}h left` : `${hours}h ${minutes}m ${seconds}s left`;
 }
 
-function FishCard({ item, onSelect, onBid, isWishlisted, onToggleWishlist, now }) {
+function FishCard({ item, onSelect, onBuy, onBid, isWishlisted, onToggleWishlist, now }) {
   const closed = item.saleMode === 'bid' && (item.auction?.status === 'completed' || (item.auction?.endTime && new Date(item.auction.endTime).getTime() <= now));
   const auction = item.saleMode === 'bid';
   const price = itemPrice(item);
@@ -137,7 +137,7 @@ function FishCard({ item, onSelect, onBid, isWishlisted, onToggleWishlist, now }
           className="market-buy-button"
           disabled={item.demo || (auction && closed)}
           title={item.demo ? 'Practice listings cannot be purchased or bid on.' : undefined}
-          onClick={() => auction ? onBid(item) : onSelect(item)}
+          onClick={() => auction ? onBid(item) : onBuy(item)}
         >{item.demo ? 'Practice only' : auction ? closed ? 'Auction ended' : 'Place bid' : 'Buy now'}</button>
       </div>
     </div>
@@ -265,6 +265,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
   const [selected, setSelected] = useState(null);
   const [showBiddingGuide, setShowBiddingGuide] = useState(false);
   const biddingGuideRef = useRef(null);
+  const listingDetailRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('success');
@@ -588,6 +589,12 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
     setBidAmount(String(itemPrice(item) + Number(item.auction?.minimumIncrement || 1)));
     setMessage('');
   };
+  const beginBuy = item => {
+    if (user?.role !== 'buyer') return onAuth('login', `/auctions/${encodeURIComponent(item.id)}`);
+    setSelected(item);
+    setMessage('');
+    setCheckout({ type: 'buyout' });
+  };
   const placeBid = async () => {
     if (!user) return onAuth('login', selectedListingPath());
     setBidLoading(true);
@@ -712,6 +719,13 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
   const currentView = view;
   const marketplaceView = currentView === 'market' || currentView === 'home';
   const routeListing = listingId ? items.find(item => item.id === listingId || item.auction?.id === listingId) : null;
+  const listingDetailOpen = Boolean(listingId && !loading && (!routeListing || selected?.id === routeListing.id) && !checkout);
+  useDialogAccessibility({
+    open: listingDetailOpen,
+    dialogRef: listingDetailRef,
+    onClose: closeListing,
+    focusKey: listingId
+  });
   return <div className={`user-shell${buyerView ? ' buyer-dashboard' : ''}`}>
     {buyerView && <>
       {currentView === 'dashboard' && <section className="buyer-overview">
@@ -792,7 +806,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           <Link className="market-text-link" to="/auctions">Explore all catches <ArrowUpRight size={16} /></Link>
         </div>
         <div className="fish-grid guest-home-listings">
-          {loading ? <p className="empty">Loading today's catches…</p> : guestPreviewItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
+          {loading ? <p className="empty">Loading today's catches…</p> : guestPreviewItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
           {!loading && !guestPreviewItems.length && <p className="empty buyer-no-results">New catches will appear here as local fishermen publish listings.</p>}
         </div>
       </section>
@@ -802,7 +816,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           <span>{liveAuctionItems.length} live now</span>
         </div>
         <div className="fish-grid guest-home-listings">
-          {liveAuctionItems.slice(0, 3).map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
+          {liveAuctionItems.slice(0, 3).map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
           {!loading && !liveAuctionItems.length && <p className="empty buyer-no-results">There are no live auctions at the moment. Check back as fishermen list new catches.</p>}
         </div>
       </section>
@@ -855,10 +869,9 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           <div className="seafood-category-grid">
             {categories.map(category => {
               const categoryListings = items.filter(category.matches);
-              const categoryPhoto = categoryListings.find(item => item.imageUrl)?.imageUrl || category.image;
               const count = categoryListings.length;
               return <button key={category.name} className={`seafood-category-card${selectedCategory === category.name ? ' selected' : ''}`} aria-pressed={selectedCategory === category.name} onClick={() => browseMarketplaceCategory(selectedCategory === category.name ? 'All' : category.name)}>
-                <img src={categoryPhoto} alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = category.image; }} />
+                <img src={category.image} alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = category.image; }} />
                 <span className="seafood-category-shade" aria-hidden="true" />
                 <span className="seafood-category-topline"><span>FRESH FROM THE COAST</span><ArrowUpRight size={16} aria-hidden="true" /></span>
                 <span className="seafood-category-copy"><strong>{category.name}</strong><small>{count} {count === 1 ? 'catch' : 'catches'} available</small></span>
@@ -884,7 +897,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           {!buyerHistoryLoading && !buyerHistoryError && recommendedItems.length > 0 && <div className="recommendation-grid">
             {recommendedItems.map(({ item, historyMatches }) => <article className="recommendation-card" key={item.id}>
               <p>{historyMatches ? `Similar to seafood in your history (${historyMatches} ${historyMatches === 1 ? 'activity' : 'activities'})` : 'Matches your seafood preference and budget'}</p>
-              <FishCard item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />
+              <FishCard item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />
             </article>)}
           </div>}
           {!buyerHistoryLoading && !buyerHistoryError && recommendedItems.length === 0 && <p className="empty recommendation-message">No available catches match these preferences. Try another category or a higher budget.</p>}
@@ -896,7 +909,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           {demandFishType && <p className="demand-filter-notice">Showing {demandFishType} from demand insights. <button type="button" onClick={() => { setDemandFishType(''); setSearchParams({}); }}>Clear filter</button></p>}
           <p className="market-section-description">Fixed-price catches and completed auction listings from local fishermen. Quality grades are seller-reported.</p>
           <div className="fish-grid">
-            {loading ? <p className="empty">Scanning the morning catch...</p> : freshCatchItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
+            {loading ? <p className="empty">Scanning the morning catch...</p> : freshCatchItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
             {!loading && !freshCatchItems.length && <p className="empty buyer-no-results">No fresh catches are available in this category right now.</p>}
           </div>
         </section>
@@ -904,7 +917,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           <div className="market-section-title"><div><p className="kicker">BID BEFORE THEY'RE GONE</p><h2 id="live-auctions-title">Live Auctions</h2></div><span>{liveAuctionItems.length} live</span></div>
           <p className="market-section-description">Follow current bids and place an offer before each auction closes.</p>
           <div className="fish-grid">
-            {liveAuctionItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
+            {liveAuctionItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
             {!liveAuctionItems.length && <p className="empty buyer-no-results">No live auctions are available in this category right now.</p>}
           </div>
         </section>
@@ -939,7 +952,7 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
           </div>
           <p className="market-section-description">See what local fishermen are bringing in. Log in to browse every catch, compare prices, and join live auctions.</p>
           <div className="fish-grid guest-preview-grid">
-            {loading ? <p className="empty">Loading featured catches…</p> : guestPreviewItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
+            {loading ? <p className="empty">Loading featured catches…</p> : guestPreviewItems.map(item => <FishCard key={item.id} item={item} onSelect={openListing} onBuy={beginBuy} onBid={beginBid} isWishlisted={wishlist.includes(item.id)} onToggleWishlist={toggleWishlist} now={now} />)}
             {!loading && !guestPreviewItems.length && <p className="empty buyer-no-results">New catches will appear here as local fishermen publish listings.</p>}
           </div>
         </section>
@@ -980,16 +993,19 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
         </div>
       </section>
     </div>}
-    {listingId && !routeListing && !loading && <main className="buyer-view auction-detail-page">
-      <button className="back-button" type="button" onClick={closeListing}>← Back to auctions</button>
-      <section className="panel auction-detail-content"><h1>Catch not found</h1><p>This auction or listing is no longer available.</p></section>
-    </main>}
-    {selected && listingId && (selected.id === listingId || selected.auction?.id === listingId) && <main className="buyer-view auction-detail-page">
-      <button className="back-button" type="button" onClick={closeListing}>← Back to auctions</button>
-      <section className={`panel auction-detail-content${selected.saleMode === 'bid' ? ' auction-detail-modal' : ''}`}>
+    {listingId && !routeListing && !loading && <div className="modal-backdrop listing-detail-backdrop" onClick={closeListing}>
+      <main ref={listingDetailRef} className="buyer-view auction-detail-page" role="dialog" aria-modal="true" aria-labelledby="listing-not-found-title" tabIndex="-1" onClick={event => event.stopPropagation()}>
+        <button className="back-button" type="button" onClick={closeListing}>← Back to auctions</button>
+        <section className="panel auction-detail-content"><h1 id="listing-not-found-title">Catch not found</h1><p>This auction or listing is no longer available.</p></section>
+      </main>
+    </div>}
+    {selected && listingId && (selected.id === listingId || selected.auction?.id === listingId) && <div className="modal-backdrop listing-detail-backdrop" onClick={closeListing}>
+      <main ref={listingDetailRef} className="buyer-view auction-detail-page" role="dialog" aria-modal="true" aria-labelledby="listing-detail-title" tabIndex="-1" onClick={event => event.stopPropagation()}>
+        <button className="back-button" type="button" onClick={closeListing}>← Back to auctions</button>
+        <section className={`panel auction-detail-content${selected.saleMode === 'bid' ? ' auction-detail-modal' : ''}`}>
         <ListingPhoto className="detail-photo" item={selected} alt={`${selected.fishType} catch`} />
         <p className="kicker">{selected.saleMode === 'bid' ? bidClosed ? 'BID CLOSED' : 'LIVE BIDDING' : 'DIRECT SALE'}</p>
-        <h2>{selected.fishType}, {String(selected.quality || 'ungraded').toLowerCase()} seller grade</h2>
+        <h2 id="listing-detail-title">{selected.fishType}, {String(selected.quality || 'ungraded').toLowerCase()} seller grade</h2>
         <p>{selected.quantity} kg from {selected.location}. {selected.description || 'Listing details supplied by the fisherman.'}</p>
         {selected.saleMode === 'bid' && <p className="auction-seller">Fisherman: <strong>{selected.fisherman?.name || 'Local fisherman'}</strong></p>}
         <p className="quality-safety-note">The quality grade is seller-provided. Any AI image result identifies species only and does not estimate freshness or replace food-safety inspection.</p>
@@ -1103,7 +1119,8 @@ export default function UserApp({ user, onAuth, view = 'market' }) {
         {selected.imageVerification === 'verified' && <p className="verification">Image status marked complete · not a species, freshness, or food-safety check</p>}
         {message && <p className={messageType === 'success' ? 'success-notice' : 'notice'} role="status">{message}</p>}
       </section>
-    </main>}
+      </main>
+    </div>}
     {checkout && <CheckoutForm type={checkout.type} onClose={() => setCheckout(null)} onSubmit={startPayment} onSubmitReference={submitUpiReference} onStatusChange={() => setTransactionRefresh(value => value + 1)} />}
   </div>;
 }

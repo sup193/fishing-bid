@@ -48,7 +48,7 @@ export default defineConfig({
       url: `http://${e2eHost}:${e2eApiPort}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { PORT: String(e2eApiPort) }
+      env: { PORT: String(e2eApiPort), EMAIL_VERIFICATION_REQUIRED: 'false' }
     },
     {
       command: 'node server/test-support/startAuctionApi.js',
@@ -56,7 +56,7 @@ export default defineConfig({
       url: `http://${e2eHost}:${e2eMobileApiPort}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { PORT: String(e2eMobileApiPort) }
+      env: { PORT: String(e2eMobileApiPort), EMAIL_VERIFICATION_REQUIRED: 'false' }
     },
     {
       command: `npm run dev -- --host ${e2eHost} --port ${e2eWebPort}`,

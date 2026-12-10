@@ -39,6 +39,7 @@ before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidemarket-listing-api-test-'));
   process.env.TIDEMARKET_DATABASE = 'local';
   process.env.TIDEMARKET_LOCAL_DB_PATH = path.join(tempDir, 'local-db.json');
+  process.env.EMAIL_VERIFICATION_REQUIRED = 'true';
   process.env.JWT_SECRET = 'test-only-listing-jwt-secret';
   process.env.RAZORPAY_KEY_ID = '';
   process.env.RAZORPAY_KEY_SECRET = '';

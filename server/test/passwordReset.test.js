@@ -9,6 +9,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidemarket-password-reset
 process.env.TIDEMARKET_DATABASE = 'local';
 process.env.TIDEMARKET_LOCAL_DB_PATH = path.join(tempDir, 'local-db.json');
 process.env.NODE_ENV = 'test';
+process.env.EMAIL_VERIFICATION_REQUIRED = 'true';
 process.env.SMTP_HOST = 'smtp.gmail.com';
 process.env.SMTP_PORT = '465';
 process.env.SMTP_SECURE = 'true';

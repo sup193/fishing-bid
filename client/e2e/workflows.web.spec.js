@@ -19,6 +19,43 @@ async function logout(page, role) {
   await page.getByRole('button', { name: 'Log out of TideMarket' }).click();
 }
 
+async function loginUsingApi(page, email, secret, route) {
+  const response = await page.context().request.post(`${e2eApiUrl}/auth/login`, {
+    data: { email, password: secret }
+  });
+  expect(response.status()).toBe(200);
+  const { token, user } = await response.json();
+  await page.evaluate(({ sessionToken, sessionUser }) => {
+    localStorage.setItem('tide_token', sessionToken);
+    localStorage.setItem('tide_user', JSON.stringify(sessionUser));
+  }, { sessionToken: token, sessionUser: user });
+  await page.goto(route);
+}
+
+test('shop by category keeps its fixed image when a listing has an uploaded photo', async ({ page }) => {
+  await page.route('**/api/listings*', route => route.fulfill({
+    status: 200,
+    json: [{
+      id: 'uploaded-photo-listing',
+      fishType: 'Tuna',
+      quality: 'Good',
+      quantity: 20,
+      location: 'Test Port',
+      expectedPrice: 500,
+      salePrice: 500,
+      saleMode: 'sale',
+      status: 'available',
+      imageUrl: '/images/category-crab-photo.jpe',
+      fisherman: { id: 'photo-test-seller', name: 'Photo Test Seller' }
+    }]
+  }));
+  await login(page, 'buyer-1@auction.test');
+  await page.locator('.buyer-dashboard-nav').getByRole('link', { name: 'Auctions' }).click();
+
+  const fishCategory = page.locator('.seafood-category-card').filter({ hasText: 'Fish' });
+  await expect(fishCategory.locator('img')).toHaveAttribute('src', '/images/category-fish-photo.jpe');
+});
+
 test('all seafood clears category, search, and demand filters', async ({ page }) => {
   await login(page, 'buyer-1@auction.test');
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -72,6 +109,8 @@ test('buyer navigation uses dedicated routes and browser history', async ({ page
   await page.locator('.market-product-card .market-details-button').first().click();
   await expect(page).toHaveURL(/\/auctions\/[^/]+$/);
   await expect(page.locator('.auction-detail-page')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /seller grade/ })).toBeVisible();
+  await expect(page.locator('.listing-detail-backdrop')).toHaveCSS('position', 'fixed');
   await page.getByRole('button', { name: /Back to auctions/ }).click();
   await expect(page).toHaveURL(/\/auctions$/);
 
@@ -169,7 +208,27 @@ test('forgot password verifies a separate OTP, resets the password, and returns 
   await expect(page.getByRole('button', { name: 'Open fisherman profile for Reset Test Seller' })).toBeVisible();
 });
 
-test('buyers activate after OTP while fisherman registrations require admin approval', async ({ page }) => {
+test('fisherman signup can complete directly into the admin approval notice', async ({ page }) => {
+  const message = 'Your fisherman registration has been submitted and is awaiting admin approval. You can log in once your account is approved.';
+  await page.route('**/api/auth/register', route => route.fulfill({
+    status: 202,
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'pending_admin', role: 'fisherman', message })
+  }));
+  await page.goto('/register');
+  const signup = page.locator('.auth-modal');
+  await signup.locator('input[name="name"]').fill('Direct Audit Fisherman');
+  await signup.locator('select[name="role"]').selectOption('fisherman');
+  await signup.locator('input[name="email"]').fill(`direct-${Date.now()}@audit.test`);
+  await signup.locator('input[name="password"]').fill('direct-audit-password');
+  await signup.getByRole('button', { name: 'Create account' }).click();
+
+  await expect(signup.getByRole('heading', { name: 'Registration submitted.' })).toBeVisible();
+  await expect(signup.getByText(message)).toBeVisible();
+  await expect(signup.locator('input[name="otp"]')).toHaveCount(0);
+});
+
+test('buyers sign up directly while fisherman registrations require admin approval', async ({ page }) => {
   const email = `buyer-${Date.now()}@audit.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign up' }).click();
@@ -180,13 +239,11 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   await signup.locator('input[name="email"]').fill(email);
   await signup.locator('input[name="password"]').fill('audit-buyer-password');
   await signup.getByRole('button', { name: 'Create account' }).click();
-  await signup.locator('input[name="otp"]').fill('123456');
-  await signup.getByRole('button', { name: 'Verify email' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome back, Audit Buyer.' })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tide_user') || '{}').role)).toBe('buyer');
   await logout(page, 'buyer');
 
-  await login(page, 'admin@auction.test');
+  await loginUsingApi(page, 'admin@auction.test', password, '/admin');
   await expect(page.getByRole('heading', { name: 'Welcome, Admin.' })).toBeVisible();
   const tabNames = [
     'Fishermen',
@@ -219,9 +276,8 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   await fishermanSignup.locator('input[name="email"]').fill(fishermanEmail);
   await fishermanSignup.locator('input[name="password"]').fill('audit-fisherman-password');
   await fishermanSignup.getByRole('button', { name: 'Create account' }).click();
-  await fishermanSignup.locator('input[name="otp"]').fill('654321');
-  await fishermanSignup.getByRole('button', { name: 'Verify email' }).click();
-  await expect(fishermanSignup.getByText('Your email has been verified successfully. Your fisherman registration is awaiting admin approval. You will be able to log in once your account is approved.')).toBeVisible();
+  await expect(fishermanSignup.getByRole('heading', { name: 'Registration submitted.' })).toBeVisible();
+  await expect(fishermanSignup.getByText('Your fisherman registration has been submitted and is awaiting admin approval. You can log in once your account is approved.')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('tide_token'))).toBeNull();
   await fishermanSignup.getByRole('button', { name: 'Go to login' }).click();
   const pendingLogin = page.locator('.auth-modal');
@@ -231,8 +287,7 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   await pendingLogin.getByRole('button', { name: 'Log in' }).click();
   await expect(pendingLogin.getByText('Your fisherman registration is awaiting admin approval.')).toBeVisible();
 
-  await page.goto('/');
-  await login(page, 'admin@auction.test');
+  await loginUsingApi(page, 'admin@auction.test', password, '/admin');
   await approvalsLink.click();
   const request = page.locator('.request-line').filter({ hasText: fishermanEmail });
   await expect(request).toBeVisible();
@@ -244,12 +299,16 @@ test('buyers activate after OTP while fisherman registrations require admin appr
     data: { email: fishermanEmail, password: 'audit-fisherman-password' }
   });
   expect(fishermanLogin.status()).toBe(200);
-  expect((await fishermanLogin.json()).user.role).toBe('fisherman');
-  await logout(page, 'admin');
-  await login(page, fishermanEmail, 'audit-fisherman-password');
+  const fishermanSession = await fishermanLogin.json();
+  expect(fishermanSession.user.role).toBe('fisherman');
+  await page.evaluate(({ token, user }) => {
+    localStorage.setItem('tide_token', token);
+    localStorage.setItem('tide_user', JSON.stringify(user));
+  }, fishermanSession);
+  await page.goto('/my-auctions');
   await expect(page.getByRole('heading', { name: 'Your catch,' })).toBeVisible();
   await logout(page, 'fisherman');
-  await login(page, 'admin@auction.test');
+  await loginUsingApi(page, 'admin@auction.test', password, '/admin');
 
   await page.getByRole('button', { name: 'Create fisherman account' }).first().click();
   const createFisherman = page.locator('.modal').filter({ has: page.getByRole('heading', { name: 'Create fisherman login.' }) });
@@ -279,11 +338,7 @@ test('buyers activate after OTP while fisherman registrations require admin appr
     }
   });
   expect(rejectedRegistration.status()).toBe(202);
-  const rejectedVerification = await page.context().request.post(`${e2eApiUrl}/auth/verify-otp`, {
-    data: { email: rejectedEmail, otp: '123456' }
-  });
-  expect(rejectedVerification.status()).toBe(202);
-  expect((await rejectedVerification.json()).status).toBe('pending_admin');
+  expect((await rejectedRegistration.json()).status).toBe('pending_admin');
   const rejectedRequest = page.locator('.request-line').filter({ hasText: rejectedEmail });
   await expect(rejectedRequest).toBeVisible();
   await rejectedRequest.getByRole('button', { name: 'Reject' }).click();
@@ -295,14 +350,14 @@ test('buyers activate after OTP while fisherman registrations require admin appr
   expect((await rejectedLogin.json()).status).toBe('rejected');
 
   await logout(page, 'admin');
-  await login(page, email, 'audit-buyer-password');
+  await loginUsingApi(page, email, 'audit-buyer-password', '/dashboard');
   await expect(page.getByRole('heading', { name: 'Welcome back, Audit Buyer.' })).toBeVisible();
   await expect(page.locator('.buyer-welcome h1')).not.toContainText('OTP');
   await page.evaluate(() => localStorage.setItem('tide_non_auth_state', 'preserve-me'));
   await logout(page, 'buyer');
   expect(await page.evaluate(() => localStorage.getItem('tide_token'))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('tide_non_auth_state'))).toBe('preserve-me');
-  await login(page, email, 'audit-buyer-password');
+  await loginUsingApi(page, email, 'audit-buyer-password', '/dashboard');
   await expect(page.getByRole('heading', { name: 'Welcome back, Audit Buyer.' })).toBeVisible();
   const buyerToken = await page.evaluate(() => localStorage.getItem('tide_token'));
   const adminOnly = await page.context().request.get(`${e2eApiUrl}/admin/overview`, {

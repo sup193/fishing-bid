@@ -44,6 +44,10 @@ const isVercel = Boolean(process.env.VERCEL);
 export function validateProductionConfig(env = process.env) {
   if (env.NODE_ENV !== 'production') return;
 
+  if (String(env.EMAIL_VERIFICATION_REQUIRED || '').trim().toLowerCase() === 'false') {
+    throw new Error('EMAIL_VERIFICATION_REQUIRED cannot be false in production');
+  }
+
   if (!env.JWT_SECRET) {
     throw new Error('JWT_SECRET is required in production');
   }

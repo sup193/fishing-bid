@@ -49,6 +49,7 @@ test('practice listings show details but cannot be purchased', async ({ page }) 
   const details = page.locator('.auction-detail-content');
   await expect(details.getByRole('note')).toContainText('practice listing');
   await expect(details.getByRole('button', { name: /Buy now ·/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /Back to auctions/ }).click();
 
   const practiceAuction = page.locator('.market-product-card').filter({ hasText: 'Practice Mackerel' });
   await expect(practiceAuction.getByRole('button', { name: 'Practice only' })).toBeDisabled();
@@ -70,12 +71,10 @@ test('buyer pays by dynamic UPI QR and order stays unpaid until admin verificati
   const prawns = page.locator('.market-listing-section[aria-labelledby="fresh-catch-title"] .market-product-card').filter({ hasText: 'Prawns' });
   await expect(prawns).toBeVisible();
   await prawns.getByRole('button', { name: 'Buy now' }).click();
-  const details = page.locator('.auction-detail-content').filter({
-    has: page.getByRole('button', { name: /Buy now ·/ })
-  });
-  await details.getByRole('button', { name: /Buy now ·/ }).click();
-
   const checkout = page.locator('.modal-backdrop .modal').last();
+  await expect(checkout).toBeVisible();
+  await expect(page).toHaveURL(/\/auctions$/);
+  await expect(page.locator('.auction-detail-content')).toHaveCount(0);
   await checkout.locator('textarea[name="address"]').fill('Test pickup, Udupi');
   const createAttemptResponse = page.waitForResponse(response =>
     response.url().endsWith('/api/payments/upi/orders') && response.request().method() === 'POST'

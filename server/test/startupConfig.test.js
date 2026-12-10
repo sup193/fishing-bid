@@ -4,6 +4,10 @@ import { validateProductionConfig } from '../src/index.js';
 
 test('production startup requires an explicit JWT secret and admin password', () => {
   assert.throws(
+    () => validateProductionConfig({ NODE_ENV: 'production', EMAIL_VERIFICATION_REQUIRED: 'false' }),
+    /EMAIL_VERIFICATION_REQUIRED cannot be false in production/
+  );
+  assert.throws(
     () => validateProductionConfig({ NODE_ENV: 'production', ADMIN_PASSWORD: 'configured' }),
     /JWT_SECRET is required in production/
   );

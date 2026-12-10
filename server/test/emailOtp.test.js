@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tidemarket-otp-'));
 process.env.TIDEMARKET_DATABASE = 'local';
 process.env.TIDEMARKET_LOCAL_DB_PATH = path.join(tempDir, 'local-db.json');
+process.env.EMAIL_VERIFICATION_REQUIRED = 'true';
 process.env.SMTP_HOST = 'smtp.gmail.com';
 process.env.SMTP_PORT = '465';
 process.env.SMTP_SECURE = 'true';
@@ -110,6 +111,87 @@ test('buyer OTP verification activates the account and returns an authenticated 
     token: verification.body.token
   });
   assert.equal(forbiddenApproval.status, 403);
+});
+
+test('signup verification bypass creates buyer accounts directly and keeps fishermen pending admin approval', async () => {
+  process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
+  const emailsBeforeSignup = sentEmails.length;
+  const database = await import('../src/db.js');
+
+  try {
+    const buyerEmail = `bypass-buyer-${Date.now()}@example.com`;
+    const buyerRegistration = await request('/auth/register', {
+      name: 'Direct Buyer',
+      email: buyerEmail,
+      phone: '9999999981',
+      password: 'BuyerPassword123',
+      role: 'buyer'
+    });
+    assert.equal(buyerRegistration.status, 201);
+    assert.equal(buyerRegistration.body.user.email, buyerEmail);
+    assert.equal(buyerRegistration.body.user.role, 'buyer');
+    assert.ok(buyerRegistration.body.token);
+    assert.equal(sentEmails.length, emailsBeforeSignup);
+    assert.equal(await database.getPendingRegistration(buyerEmail), null);
+    const buyer = await database.get('users', buyerRegistration.body.user.id);
+    assert.equal(buyer.verificationStatus, 'verified');
+    assert.equal(await bcrypt.compare('BuyerPassword123', buyer.passwordHash), true);
+
+    const buyerLogin = await request('/auth/login', {
+      email: buyerEmail,
+      password: 'BuyerPassword123'
+    });
+    assert.equal(buyerLogin.status, 200);
+    assert.equal(buyerLogin.body.user.role, 'buyer');
+
+    const fishermanEmail = `bypass-fisher-${Date.now()}@example.com`;
+    const fishermanRegistration = await request('/auth/register', {
+      name: 'Direct Fisherman',
+      email: fishermanEmail,
+      phone: '9999999982',
+      password: 'FisherPassword123',
+      role: 'fisherman'
+    });
+    assert.equal(fishermanRegistration.status, 202);
+    assert.equal(fishermanRegistration.body.status, 'pending_admin');
+    assert.equal(fishermanRegistration.body.token, undefined);
+    assert.equal(sentEmails.length, emailsBeforeSignup);
+    assert.equal(await database.getPendingRegistration(fishermanEmail), null);
+    assert.equal((await database.list('users')).some(user => user.email === fishermanEmail), false);
+
+    const fishermanRequest = (await database.list('registrationRequests'))
+      .find(item => item.email === fishermanEmail);
+    assert.equal(fishermanRequest.status, 'pending');
+    assert.equal(fishermanRequest.role, 'fisherman');
+    assert.equal(await bcrypt.compare('FisherPassword123', fishermanRequest.passwordHash), true);
+
+    const pendingLogin = await request('/auth/login', {
+      email: fishermanEmail,
+      password: 'FisherPassword123'
+    });
+    assert.equal(pendingLogin.status, 403);
+    assert.equal(pendingLogin.body.status, 'pending');
+
+    const approvals = await request('/admin/registration-requests', undefined, {
+      method: 'GET',
+      token: adminToken
+    });
+    assert.ok(approvals.body.some(item => item.id === fishermanRequest.id));
+    const approved = await request(`/admin/registration-requests/${fishermanRequest.id}/accept`, undefined, {
+      method: 'PATCH',
+      token: adminToken
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.user.role, 'fisherman');
+    const fishermanLogin = await request('/auth/login', {
+      email: fishermanEmail,
+      password: 'FisherPassword123'
+    });
+    assert.equal(fishermanLogin.status, 200);
+    assert.equal(fishermanLogin.body.user.role, 'fisherman');
+  } finally {
+    process.env.EMAIL_VERIFICATION_REQUIRED = 'true';
+  }
 });
 
 test('fisherman OTP registration waits for admin approval before account activation', async () => {

@@ -1322,6 +1322,10 @@ button:not(:disabled):active,.button:active{transform:scale(.97);filter:brightne
 .auction-detail-content{max-width:820px;margin:0 auto;border-radius:16px;box-shadow:0 12px 32px #123c3a0c}
 .auction-detail-page .auction-detail-modal{max-width:820px;max-height:none;overflow:visible;padding:clamp(20px,4vw,36px)}
 .auction-detail-page .auction-detail-modal .detail-photo{max-height:300px}
+.modal-backdrop{z-index:30}
+.listing-detail-backdrop .auction-detail-page{width:min(980px,100%);max-width:980px;max-height:calc(100vh - 40px);margin:0;padding:0;overflow-y:auto;overscroll-behavior:contain}
+.listing-detail-backdrop .auction-detail-content{max-width:none;margin:0}
+.listing-detail-backdrop .auction-detail-page .auction-detail-modal{max-width:none;max-height:none;overflow:visible;padding:clamp(20px,4vw,36px)}
 .route-loading{min-height:40vh}
 .not-found-page h1{font-size:clamp(34px,6vw,58px)}
 .not-found-page p:not(.kicker){margin:18px 0 24px;color:var(--muted)}

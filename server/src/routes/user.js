@@ -439,6 +439,9 @@ async function submitAuctionOffer({ auction, amount, totalBudget, buyerId, mode,
 router.post('/auth/register', async (req, res) => {
   try {
     checkOtpRateLimit(req, req.body.email);
+    const emailVerificationRequired = String(process.env.EMAIL_VERIFICATION_REQUIRED || 'true')
+      .trim()
+      .toLowerCase() !== 'false';
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const email = normalizeOtpEmail(req.body.email);
     const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -477,7 +480,7 @@ router.post('/auth/register', async (req, res) => {
       return res.status(409).json({ message: 'Phone number is already used by a pending registration.' });
     }
     const existingPending = await getPendingRegistration(email);
-    if (existingPending) {
+    if (existingPending && emailVerificationRequired) {
       if (existingPending.role !== role) {
         return res.status(409).json({ message: 'A different account role already has an email verification in progress.' });
       }
@@ -494,7 +497,43 @@ router.post('/auth/register', async (req, res) => {
         resendAvailableIn: retryAfter
       });
     }
+    if (existingPending) await remove('pendingRegistrations', existingPending.id);
     const passwordHash = await bcrypt.hash(password, 12);
+    if (!emailVerificationRequired) {
+      if (role === 'fisherman') {
+        await insert('registrationRequests', {
+          name,
+          email,
+          phone,
+          location,
+          passwordHash,
+          role,
+          status: 'pending'
+        }, makeId('registration'));
+        return res.status(202).json({
+          status: 'pending_admin',
+          role,
+          message: 'Your fisherman registration has been submitted and is awaiting admin approval. You can log in once your account is approved.',
+          email
+        });
+      }
+
+      const userId = makeId('user');
+      await insert('users', {
+        name,
+        email,
+        phone,
+        location,
+        passwordHash,
+        role,
+        verificationStatus: 'verified',
+        demo: false
+      }, userId);
+      const user = await get('users', userId);
+      if (!user) return res.status(500).json({ message: 'Account creation could not be completed' });
+      return res.status(201).json({ token: signUser(user), user: publicUser(user) });
+    }
+
     const otp = generateOtp();
     const now = new Date();
     const pendingId = `pending_${randomUUID()}`;

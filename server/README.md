@@ -15,7 +15,7 @@ Apply the SQL migrations in version order before starting production: `../supaba
 
 OTP email delivery uses SMTP by default. To use Resend, configure `RESEND_API_KEY` and `OTP_FROM_EMAIL` on the server. The Resend sender must use a verified domain for delivery to arbitrary users; the shared `resend.dev` test sender is routed through SMTP instead. If Resend rejects a message or is unavailable, the server tries the configured SMTP provider. For Gmail SMTP, use a Google App Password (not your account password); spaces in the 16-character app password are now removed automatically.
 
-Buyer email verification is required only once during signup. After a successful verification, buyers can sign in with their email and password without another verification code.
+Buyer email verification is required only once during signup by default. After a successful verification, buyers can sign in with their email and password without another verification code. To temporarily test locally without signup email delivery, set `EMAIL_VERIFICATION_REQUIRED=false` in `server/.env`. Buyers are created as verified and can sign in immediately; fishermen are still sent to the existing admin-approval queue and cannot sign in until approved. Restore the setting to `true` (or remove it) to require signup verification again. Password-reset verification is unaffected, and production startup rejects a `false` setting.
 
 ## Direct UPI payments
 

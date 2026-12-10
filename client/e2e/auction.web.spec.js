@@ -79,6 +79,7 @@ test('buyers see live bidding, errors, proxy bidding, history and outbid notices
   const activeBidders = secondDetail.locator('.auction-live-summary article').filter({ hasText: 'Active bidders' });
   await expect(activeBidders).toContainText('2');
   await expect(secondDetail.locator('.auction-bid-row')).toHaveCount(2);
+  await detail.getByRole('button', { name: /Back to auctions/ }).click();
   await page.locator('.buyer-dashboard-nav').getByRole('link', { name: 'Notifications' }).click();
   await expect(page.getByText('You have been outbid')).toBeVisible({ timeout: 20_000 });
   await secondContext.close();

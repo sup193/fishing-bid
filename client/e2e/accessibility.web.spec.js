@@ -77,7 +77,10 @@ test('guest and role workspaces have no WCAG 2.1 A/AA axe violations', async ({ 
   await scan('buyer');
   await page.locator('.market-details-button').first().click();
   await expect(page.locator('.auction-detail-page')).toBeVisible();
+  await expect(page.getByRole('dialog')).toBeVisible();
   await scan('buyer auction detail');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await logout(page, 'buyer');
 
   await login(page, 'fisherman@auction.test');
