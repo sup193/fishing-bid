@@ -769,6 +769,10 @@ a {
   box-shadow: var(--surface-shadow);
 }
 
+.buyer-view .transaction-panel {
+  padding-top: clamp(28px, 3.5vw, 38px);
+}
+
 .market-search-panel {
   display: flex;
   align-items: center;
@@ -1513,6 +1517,10 @@ a {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
+}
+
+.buyer-view .transaction-line {
+  padding: 17px 16px;
 }
 
 .transaction-details strong,

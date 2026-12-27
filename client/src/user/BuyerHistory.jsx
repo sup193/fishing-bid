@@ -30,6 +30,7 @@ export default function BuyerHistory() {
   const [reviews, setReviews] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState('');
 
   useEffect(() => {
     api.buyerHistory().then(setHistory).catch(err => setError(err.message));
@@ -57,6 +58,26 @@ export default function BuyerHistory() {
     setNotice('Your order issue was sent to the marketplace admin team.');
   };
 
+  const downloadReceipt = async order => {
+    setError('');
+    setDownloadingReceiptId(order.id);
+    try {
+      const blob = await api.downloadInvoice(order.id);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `TideMarket-Receipt-${String(order.orderNumber || order.id).replace(/[^a-z\d_-]/gi, '_')}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      setError(downloadError.message);
+    } finally {
+      setDownloadingReceiptId('');
+    }
+  };
+
   return <section className="panel buyer-history">
     <div className="panel-title"><h2>Your bids &amp; orders</h2><span>Private to your account</span></div>
     <p className="history-note">Payment attempts and verified payment status are shown separately in Transactions.</p>
@@ -73,6 +94,12 @@ export default function BuyerHistory() {
         <HistoryRows entries={history.orders} kind="orders" />
         {history.orders.map(order => <div className="buyer-order-actions" key={`actions-${order.id}`}>
           <div><strong>{order.fishType}</strong><small>Fisherman: {order.fisherman}</small></div>
+          {!order.demo && ['paid', 'refunded'].includes(order.paymentStatus) && <button
+            className="button small secondary"
+            type="button"
+            onClick={() => downloadReceipt(order)}
+            disabled={Boolean(downloadingReceiptId)}
+          >{downloadingReceiptId === order.id ? 'Preparing receipt…' : 'Download receipt PDF'}</button>}
           {order.canReview && <ReviewForm order={order} onSubmit={submitReview} />}
           {order.reviewSubmitted && <span className="review-pending">Review submitted · pending moderation</span>}
           {order.canReport && <IssueForm order={order} onSubmit={reportIssue} />}

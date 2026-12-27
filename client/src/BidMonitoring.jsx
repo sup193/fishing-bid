@@ -10,7 +10,24 @@ export default function BidMonitoring({ title = 'Bid history & review' }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.bidMonitoring().then(setAuctions).catch(err => setError(err.message));
+    let active = true;
+    const refresh = () => {
+      api.bidMonitoring()
+        .then(data => {
+          if (!active) return;
+          setAuctions(data);
+          setError('');
+        })
+        .catch(err => {
+          if (active) setError(err.message);
+        });
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 10_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
   }, []);
 
   const bids = auctions.flatMap(auction => auction.bids);

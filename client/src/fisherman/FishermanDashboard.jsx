@@ -38,8 +38,12 @@ export default function FishermanDashboard({ initialView = 'inventory', onViewCh
     api.fishermanReputation().then(setReputation).catch(err => setError(err.message));
     loadListings();
     loadSales();
-    const refresh = setInterval(() => { loadListings(); loadSales(); }, 30_000);
-    return () => clearInterval(refresh);
+    const listingRefresh = window.setInterval(loadListings, 10_000);
+    const salesRefresh = window.setInterval(loadSales, 30_000);
+    return () => {
+      window.clearInterval(listingRefresh);
+      window.clearInterval(salesRefresh);
+    };
   }, []);
   useEffect(() => {
     if (!chatAuction?.id) return undefined;

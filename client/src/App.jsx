@@ -135,7 +135,7 @@ export default function App() {
       <Route path="/transactions" element={user?.role === 'fisherman' ? fishermanRoute('transactions') : user?.role === 'admin' ? adminRoute('transactions') : buyerRoute('transactions')} />
       <Route path="/prices" element={user?.role === 'admin' ? adminRoute('trust') : user?.role === 'fisherman' ? fishermanRoute('inventory') : buyerRoute('prices')} />
       <Route path="/demand" element={user?.role === 'admin' ? adminRoute('demand') : user?.role === 'fisherman' ? fishermanRoute('demand') : buyerRoute('demand')} />
-      <Route path="/notifications" element={buyerRoute('notifications')} />
+      <Route path="/notifications" element={user?.role === 'fisherman' ? fishermanRoute('notifications') : buyerRoute('notifications')} />
       <Route path="/my-auctions" element={fishermanRoute('inventory')} />
       <Route path="/create-auction" element={fishermanRoute('create-auction')} />
       <Route path="/create-listing" element={fishermanRoute('create-listing')} />

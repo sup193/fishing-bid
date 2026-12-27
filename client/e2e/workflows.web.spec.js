@@ -99,6 +99,59 @@ test('existing JWT restores session and expired JWT is cleared', async ({ page }
   await expect(page.locator('.topbar nav').getByRole('button', { name: 'Sign up' })).toBeVisible();
 });
 
+test('buyer can download a verified purchase receipt PDF from order history', async ({ page }) => {
+  await page.route('**/api/buyer/history', route => route.fulfill({
+    json: {
+      bids: [],
+      payments: [],
+      orders: [{
+        id: 'paid-order',
+        orderNumber: 'TM-PAID-ORDER',
+        fishType: 'Prawns',
+        fisherman: 'Test Fisherman',
+        paymentStatus: 'paid',
+        orderStatus: 'processing',
+        amount: 1500,
+        demo: false
+      }]
+    }
+  }));
+  await page.route('**/api/buyer/reviews', route => route.fulfill({ json: [] }));
+  await page.route('**/api/orders/paid-order/invoice', route => route.fulfill({
+    contentType: 'application/pdf',
+    body: Buffer.from('%PDF-1.4 test receipt')
+  }));
+
+  await page.goto('/');
+  await loginUsingApi(page, 'buyer-1@auction.test', password, '/bids');
+
+  const receiptButton = page.getByRole('button', { name: 'Download receipt PDF' });
+  await expect(receiptButton).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await receiptButton.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('TideMarket-Receipt-TM-PAID-ORDER.pdf');
+});
+
+test('fisherman can open dashboard notifications and see bid updates', async ({ page }) => {
+  await page.route('**/api/notifications', route => route.fulfill({
+    json: [{
+      id: 'new-bid-notification',
+      title: 'New bid on your catch',
+      message: 'A buyer placed a bid. The current price is now ₹550/kg.',
+      createdAt: new Date().toISOString(),
+      read: false
+    }]
+  }));
+  await page.goto('/');
+  await loginUsingApi(page, 'fisherman@auction.test', password, '/dashboard');
+
+  await expect(page.getByRole('heading', { name: 'Your catch,' })).toBeVisible();
+  await page.locator('.fisherman-tabs').getByRole('link', { name: 'Notifications' }).click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.getByText('New bid on your catch')).toBeVisible();
+});
+
 test('buyer navigation uses dedicated routes and browser history', async ({ page }) => {
   await login(page, 'buyer-1@auction.test');
   await expect(page).toHaveURL(/\/dashboard$/);
